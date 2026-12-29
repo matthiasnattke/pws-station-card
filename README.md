@@ -15,7 +15,7 @@ Two cards in one file:
 
 ![Preview](images/preview.png)
 
-Dials and gauges show **daily, monthly and yearly** max / min / mean from Home Assistant's long-term statistics. The header follows the sun (day, dusk, night), rain, frost and the seasons. UI texts are available in **English and German** and follow the user's language.
+Dials and gauges show **daily, monthly and yearly** max / min / mean from Home Assistant's long-term statistics. The header follows the sun (day, dusk, night), rain, frost and the seasons. Texts are available in **all languages of Home Assistant** and follow the user's language.
 
 > [!NOTE]
 > Up to version 1.1.1 this card was called **Weather Station Card** (`custom:weather-station-card`). It was renamed so it can be used next to the card of the same name in the default catalog. If you used it before, change `type: custom:weather-station-card` to `type: custom:pws-station-card` in your dashboards.
@@ -48,8 +48,8 @@ Months at a glance, records, notable days per year and *on this day* – compute
 
 ### 2. Manual installation
 
-1. Download [`pws-station-card.js`](https://github.com/matthiasnattke/pws-station-card/raw/main/pws-station-card.js).
-2. Copy it to `<config>/www/`.
+1. Download [`pws-station-card.js`](https://github.com/matthiasnattke/pws-station-card/raw/main/pws-station-card.js) and, for languages other than English and German, [`pws-station-card-lang.js`](https://github.com/matthiasnattke/pws-station-card/raw/main/pws-station-card-lang.js).
+2. Copy both to the same folder, `<config>/www/`. Only the first one is added as a resource.
 3. **Settings > Dashboards** → ⋮ → **Resources** → add `/local/pws-station-card.js` as *JavaScript module*.
 4. Reload the browser.
 
@@ -59,7 +59,7 @@ The sensors need a `state_class` (e.g. `measurement`) so that long-term statisti
 
 ![Visual editor](images/editor.png)
 
-All common options can be set in the **visual editor** (English and German). Only `ticks`, `colors`, `series` and `pond` still need the code editor. From Home Assistant 2026.6 on, the card is also **suggested** when you add a card *by entity* and pick any sensor of a weather station (sensors on the same device as a wind sensor).
+All common options can be set in the **visual editor**. Only `ticks`, `colors`, `series` and `pond` still need the code editor. From Home Assistant 2026.6 on, the card is also **suggested** when you add a card *by entity* and pick any sensor of a weather station (sensors on the same device as a wind sensor).
 
 | Option | Variants | Description |
 |---|---|---|
@@ -189,7 +189,7 @@ Wetterstations-Instrumente und Verlaufsgrafiken für Home Assistant: Kopfbereich
 - Animations stop when the system asks for reduced motion.
 - Text contrast is checked in the light and dark default theme (WCAG AA).
 - Values are shown in the units of your sensors (°C/°F, mm/in, km/h, mph, m/s, kn, hPa/inHg …), and thresholds such as frost days or storm gusts are converted. Numbers and times follow your Home Assistant profile (number format, 12/24 hours).
-- Texts are available in English and German; other languages fall back to English. Translations are welcome as a pull request.
+- Texts are available in all 65 languages and variants Home Assistant offers. English and German are maintained by the author; the others were translated by an AI (Claude) and still need a native speaker's eye. **Something sounds odd? [Improving a translation](TRANSLATING.md) takes two minutes and no programming.**
 
 ## ☕ Support this project
 

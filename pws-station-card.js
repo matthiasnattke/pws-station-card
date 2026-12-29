@@ -19,7 +19,24 @@ const wscCalm = (rows, k) => { const m = (r) => (r && r.max) || 0; return rows.m
 const unitOf = (h, id, d) => String((id && h.states[id] && h.states[id].attributes && h.states[id].attributes.unit_of_measurement) || d);
 const SPEED = { 'km/h': 1, 'm/s': 3.6, mph: 1.60934, kn: 1.852, 'ft/s': 1.09728 };
 const wscUnits = (h, c) => { const t = unitOf(h, c.temp, '°C'), r = unitOf(h, c.rain, 'mm'), g = unitOf(h, c.gust, 'km/h'), inch = /^in/i.test(r); return { t: esc(t), r: esc(r), g: esc(g), rd: inch ? 2 : 1, C: (v) => (v == null ? v : /F/.test(t) ? (v - 32) / 1.8 : v), MM: (v) => (v == null ? v : inch ? v * 25.4 : v) }; };
-const WSC_LANG = (h) => { const l = ((h && ((h.locale && h.locale.language) || h.language)) || 'en').slice(0, 2); return l === 'de' ? 'de' : 'en'; };
+// English and German are built in. All other languages of Home Assistant are in pws-station-card-lang.js (made from translations/*.json) and are loaded when needed.
+const WSC_ALIAS = { 'es-419': 'es', gsw: 'de', nn: 'nb', no: 'nb' };
+const WSC_CODES = ['af', 'ar', 'bg', 'bn', 'bs', 'ca', 'cs', 'cy', 'da', 'el', 'eo', 'es', 'et', 'eu', 'fa', 'fi', 'fr', 'fy', 'ga', 'gl', 'he', 'hi', 'hr', 'hu', 'hy', 'id', 'is', 'it', 'ja', 'ka', 'ko', 'lb', 'lt', 'lv', 'mk', 'ml', 'ms', 'nb', 'nl', 'pl', 'pt', 'pt-BR', 'ro', 'ru', 'sk', 'sl', 'sq', 'sr', 'sr-Latn', 'sv', 'ta', 'te', 'th', 'tr', 'uk', 'ur', 'vi', 'zh-Hans', 'zh-Hant'];
+const WSC_CARDS = new Set(), WSC_WAIT = {};
+const WSC_LOAD = (l) => {
+  if (WSC_WAIT[l]) return;
+  WSC_WAIT[l] = import(new URL('./pws-station-card-lang.js?v=' + WSC_VERSION, import.meta.url)).then((m) => {
+    const x = m.load(l); if (!x) return;
+    WSC_FORM[l] = x.WSC_FORM; WSC_I18N[l] = x.WSC_I18N; ZF_I18N[l] = x.ZF_I18N;
+    WSC_CARDS.forEach((ref) => { const c = ref.deref(); if (!c) { WSC_CARDS.delete(ref); return; } const h = c._hass || c._h; if (h) { c._sig = null; c.hass = h; } });
+  }).catch((e) => console.warn('pws-station-card: language file not loaded, texts stay in English', e));
+};
+const WSC_LANG = (h) => {
+  const w = String((h && ((h.locale && h.locale.language) || h.language)) || 'en'), l = WSC_ALIAS[w] || (WSC_CODES.includes(w) ? w : w.split('-')[0]);
+  if (WSC_I18N[l]) return l;
+  if (WSC_CODES.includes(l)) WSC_LOAD(l);
+  return 'en';
+};
 const WSC_I18N = {
   en: {
     dirs: ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'],
@@ -111,7 +128,7 @@ ha-card{display:block;color:var(--wt);padding:16px;box-sizing:border-box;height:
 ha-card.header{cursor:default;padding:0;position:relative;min-height:176px;color:#fff;background:#14181c;font-family:inherit}
 .sky{position:absolute;top:0;left:0;width:100%;height:100%;max-width:none}
 .hx{position:relative;display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:16px 20px 0;text-shadow:0 1px 5px rgba(0,0,0,.5)}
-.hr{text-align:right}.ht{font-size:56px;font-weight:200;line-height:1;white-space:nowrap}.hf{font-size:13px;margin-top:4px}
+.hr{text-align:end}.ht{font-size:56px;font-weight:200;line-height:1;white-space:nowrap}.hf{font-size:13px;margin-top:4px}
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#43d17a;animation:lv 1.8s infinite}.dot.off{background:#9aa3ab;animation:none}
 @keyframes lv{0%{box-shadow:0 0 0 0 rgba(67,209,122,.75)}100%{box-shadow:0 0 0 9px rgba(67,209,122,0)}}
 .ch{position:relative;display:flex;flex-wrap:wrap;gap:6px;padding:26px 20px 14px}
@@ -132,10 +149,10 @@ ha-card.dial,ha-card.thermo,ha-card.rain,ha-card.compass,ha-card.rose{display:fl
 svg{width:100%;max-width:240px;height:auto;display:block;overflow:visible}
 svg.c{max-width:none}
 .st{display:grid;grid-template-columns:auto repeat(3,1fr);gap:5px 10px;margin-top:14px;padding-top:12px;border-top:1px solid var(--wg);font-size:13px;font-variant-numeric:tabular-nums}
-.st .h{font-size:11px;color:var(--w2);text-transform:uppercase;letter-spacing:.06em;text-align:right}
+.st .h{font-size:11px;color:var(--w2);text-transform:uppercase;letter-spacing:.06em;text-align:end}
 .st .l{color:var(--w2);display:flex;align-items:center;gap:7px;white-space:nowrap}
 .st .l i,.k i{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none}
-.st .v{text-align:right;font-weight:500;white-space:nowrap}
+.st .v{text-align:end;font-weight:500;white-space:nowrap}
 .s{text-align:center;font-size:13px;color:var(--w2);margin-top:8px}
 .bw{display:flex;justify-content:center;margin-top:12px}
 .b{display:inline-flex;flex-wrap:wrap;gap:2px;padding:3px;border-radius:10px;background:var(--wh)}
@@ -162,8 +179,8 @@ ha-card.heat,ha-card.records,ha-card.days,ha-card.thisday{cursor:default;contain
 .hh{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:space-between;margin-bottom:12px}
 .hm{display:grid;grid-template-columns:auto repeat(12,minmax(0,1fr)) minmax(0,1.35fr);gap:3px;font-size:13px;font-variant-numeric:tabular-nums}
 .hm>span{display:flex;align-items:center;justify-content:center;min-height:42px;border-radius:6px;white-space:nowrap}
-.hm>.mh{min-height:20px;font-size:12px;color:var(--w2)}.hm>.yh{padding-right:8px;font-weight:500}.hm>.e{background:var(--wh);opacity:.5}
-.hm>.ys{font-weight:600;border:1px solid var(--wg);margin-left:4px}
+.hm>.mh{min-height:20px;font-size:12px;color:var(--w2)}.hm>.yh{padding-inline-end:8px;font-weight:500}.hm>.e{background:var(--wh);opacity:.5}
+.hm>.ys{font-weight:600;border:1px solid var(--wg);margin-inline-start:4px}
 .hm .n{display:none}
 .nt{font-size:12px;color:var(--w2);margin-top:8px}
 .rl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:10px}
@@ -171,9 +188,9 @@ ha-card.heat,ha-card.records,ha-card.days,ha-card.thisday{cursor:default;contain
 .rl .rn1{font-size:13px;color:var(--w2)}.rl .rv{font-size:24px;font-weight:500;line-height:1.3}.rl .rd1{font-size:13px}
 .rl .ry{font-size:12px;color:var(--w2);margin-top:6px;line-height:1.5}
 .tb{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
-.tb th{font-weight:500;color:var(--w2);font-size:13px;text-align:right;padding:4px 0 8px 10px}.tb td{text-align:right;padding:8px 0 8px 10px;border-top:1px solid var(--wg);white-space:nowrap}
-.tb td:first-child,.tb th:first-child{text-align:left;padding-left:0;white-space:normal}.tb small{display:block;color:var(--w2);font-size:12px;font-weight:400}
-@container (max-width:640px){.hm{gap:2px;font-size:11px}.hm>span{min-height:34px;border-radius:4px}.hm .n{display:inline}.hm .w{display:none}.hm>.yh{padding-right:3px}.hm>.mh{font-size:10px}.hm>.ys{margin-left:2px}}
+.tb th{font-weight:500;color:var(--w2);font-size:13px;text-align:end;padding:4px 0 8px 10px}.tb td{text-align:end;padding:8px 0 8px 10px;border-top:1px solid var(--wg);white-space:nowrap}
+.tb td:first-child,.tb th:first-child{text-align:start;padding-inline-start:0;white-space:normal}.tb small{display:block;color:var(--w2);font-size:12px;font-weight:400}
+@container (max-width:640px){.hm{gap:2px;font-size:11px}.hm>span{min-height:34px;border-radius:4px}.hm .n{display:inline}.hm .w{display:none}.hm>.yh{padding-inline-end:3px}.hm>.mh{font-size:10px}.hm>.ys{margin-inline-start:2px}}
 `;
 
 // Labels of the visual editor follow the language of the Home Assistant user.
@@ -234,15 +251,24 @@ const WSC_SYNC = (h) => {
 };
 // Accessibility: keyboard operation, names for screen readers, visible focus, no motion when the system asks for it.
 const WSC_A11Y = (card, o) => {
+  if (!card._i18n) { card._i18n = true; WSC_CARDS.add(new WeakRef(card)); }
   const root = card.shadowRoot; if (!root || root._a11y) return; root._a11y = true;
-  try { const s = new CSSStyleSheet(); s.replaceSync('@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}:is(button,a,input,select,[tabindex]):focus-visible{outline:2px solid var(--primary-color,#03a9f4);outline-offset:-2px}'); root.adoptedStyleSheets = [...root.adoptedStyleSheets, s]; } catch (e) { /* old browser */ }
+  try { const s = new CSSStyleSheet(); s.replaceSync('@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}svg{direction:ltr}:is(button,a,input,select,[tabindex]):focus-visible{outline:2px solid var(--primary-color,#03a9f4);outline-offset:-2px}'); root.adoptedStyleSheets = [...root.adoptedStyleSheets, s]; } catch (e) { /* old browser */ }
   const all = (q) => (q ? [...root.querySelectorAll(q)] : []), set = (e, k, v) => { if (v && !e.hasAttribute(k)) e.setAttribute(k, v); }, txt = (e) => (e ? e.textContent.replace(/\s+/g, ' ').trim() : '');
   const foc = () => all('button,a[href],input,select,[tabindex="0"]');
   // Name of a field or group: the label in front of it; for a switch the chosen side.
   const before = (e) => { for (let n = e; n && n !== root; n = n.parentNode) for (let p = n.previousElementSibling; p; p = p.previousElementSibling) if (p.matches(o.label)) return txt(p.querySelector('.on') || p); return ''; };
   const calm = window.matchMedia && matchMedia('(prefers-reduced-motion:reduce)').matches;
   let last = null;
+  // Right-to-left languages: a number and its unit stay together and in their order.
+  const ltr = () => {
+    if (getComputedStyle(card).direction !== 'rtl') return;
+    const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), l = []; while (w.nextNode()) l.push(w.currentNode);
+    const unit = '(?:°[CF]?|%|mph|km\\/h|m\\/s|kn|Bft|mm|cm|in|hPa|mbar|inHg|mmHg|kPa|psi|kg|g|AM|PM|min|h|s)(?:\\/h)?(?![A-Za-z])(?:\\s?\\/\\s?3\\s?h)?', num = '\\d(?:[\\d.,:/–]*\\d)?'; const re = new RegExp(`(?<![\\w.,])(?:[-+−]?${num}\\s?${unit}|[-+−]${num})|°[CF]`, 'g');
+    l.forEach((n) => { if (/[\d°]/.test(n.data) && !n.data.includes('\u2066') && !n.parentNode.closest('style,svg,option')) n.data = n.data.replace(re, '\u2066$&\u2069'); });
+  };
   const run = () => {
+    ltr();
     all(o.keys).forEach((e) => { if (!e.matches('button,a')) { set(e, 'tabindex', '0'); set(e, 'role', 'button'); } });
     all(o.toggles).forEach((e) => set(e, 'aria-pressed', String(e.classList.contains('on'))));
     all(o.hide).forEach((e) => set(e, 'aria-hidden', 'true'));
@@ -257,7 +283,7 @@ const WSC_A11Y = (card, o) => {
   root.addEventListener('focusin', (e) => { last = { el: e.target, i: foc().indexOf(e.target) }; });
   root.addEventListener('focusout', (e) => { const el = e.target; setTimeout(() => { if (last && last.el === el && el.isConnected) last = null; }); });
   root.addEventListener('keydown', (e) => { const t = e.target; if ((e.key === 'Enter' || e.key === ' ') && !e.repeat && o.keys && t.matches(o.keys) && !t.matches('button,a')) { e.preventDefault(); t.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true })); } });
-  new MutationObserver(run).observe(root, { childList: true }); run();
+  new MutationObserver(run).observe(root, { childList: true });  new MutationObserver(ltr).observe(root, { childList: true, subtree: true }); run();
 };
 class WeatherStationCard extends HTMLElement {
   static getStubConfig(h) { const t = Object.keys((h && h.states) || {}).filter((i) => wscKind(h, i) === 'temp'), e = t.find((i) => wscStation(h, i)) || t[0]; return e ? { variant: 'thermo', entity: e } : { variant: 'dial', entity: '' }; }
@@ -838,7 +864,7 @@ class ZambrettiForecastCard extends HTMLElement {
 .ic{font-size:44px;line-height:1}
 .tx{font-size:19px;font-weight:600;line-height:1.25}
 .sb{font-size:12.5px;color:var(--secondary-text-color,#666);margin-top:3px}
-.tp{margin-left:auto;font-size:28px;font-weight:300;white-space:nowrap}
+.tp{margin-inline-start:auto;font-size:28px;font-weight:300;white-space:nowrap}
 .hs{display:flex;flex-direction:column;gap:5px;margin-top:12px}
 .h{display:flex;gap:8px;font-size:14px;align-items:baseline}
 .cp{font-size:12px;color:var(--secondary-text-color,#666);text-transform:uppercase;letter-spacing:.04em;margin:14px 0 6px}
@@ -869,3 +895,4 @@ window.customCards = window.customCards || [];
     (h, id) => { const S = wscKind(h, id) === 'press' && wscStation(h, id); return S ? { config: { type: 'custom:zambretti-forecast-card', pressure: id, ...(S.temp ? { temp: S.temp } : {}), ...(S.wind ? { wind: S.wind } : {}), ...(S.gust ? { gust: S.gust } : {}) } } : null; }]]
   .forEach(([type, name, description, getEntitySuggestion]) => { if (!window.customCards.some((c) => c.type === type)) window.customCards.push({ type, name, description, getEntitySuggestion }); });
 console.info(`%c PWS-STATION-CARD %c ${WSC_VERSION} `, 'color:#fff;background:#3d8bd0;font-weight:700', 'color:#3d8bd0;background:#fff');
+{ const el = document.querySelector('home-assistant'); if (el && el.hass) WSC_LANG(el.hass); }
