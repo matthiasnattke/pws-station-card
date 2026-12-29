@@ -1,8 +1,8 @@
 /* PWS Station Card – instruments and history charts for a personal weather station (Ecowitt, Netatmo, …)
-   Variants: header, range, dial, thermo, rain, compass, rose, chart
+   Variants: header, range, dial, thermo, rain, compass, rose, chart, heat, records, days, thisday
    Also defines zambretti-forecast-card: a short-term forecast from local pressure and its 3-hour trend.
    MIT License – see LICENSE */
-const WSC_VERSION = '1.2.0';
+const WSC_VERSION = '1.3.0';
 const pol = (cx, cy, r, deg) => { const a = deg * Math.PI / 180; return [cx + r * Math.cos(a), cy + r * Math.sin(a)]; };
 const f = (n) => Number(n).toFixed(2);
 const arc = (cx, cy, r, a0, a1) => { const [x0, y0] = pol(cx, cy, r, a0), [x1, y1] = pol(cx, cy, r, a1); return `M${f(x0)},${f(y0)}A${r},${r} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${f(x1)},${f(y1)}`; };
@@ -13,12 +13,23 @@ const num = (v, d) => { const n = Number(v); return v == null || v === '' || !is
 const COLOR_RE = /^(#[0-9a-f]{3,8}|(rgb|hsl)a?\([\d\s.,%+-]+\)|var\(--[\w-]+\)|[a-z]{3,20})$/i;
 const col = (v, d) => (typeof v === 'string' && COLOR_RE.test(v.trim()) ? v.trim() : d);
 const safePath = (p) => (typeof p === 'string' && /^\/(?!\/)/.test(p) ? p : '');
+// A lone impossible gust (station restart) is replaced by the values next to it.
+const wscCalm = (rows, k) => { const m = (r) => (r && r.max) || 0; return rows.map((r, i) => { const n = Math.max(m(rows[i - 1]), m(rows[i + 1])); return r.max * k > 40 && r.max > 5 * r.mean && n < r.max / 2 ? { ...r, max: Math.max(n, r.min) } : r; }); };
+// Units: values are shown as recorded; thresholds and colours are defined in °C, mm and km/h.
+const unitOf = (h, id, d) => String((id && h.states[id] && h.states[id].attributes && h.states[id].attributes.unit_of_measurement) || d);
+const SPEED = { 'km/h': 1, 'm/s': 3.6, mph: 1.60934, kn: 1.852, 'ft/s': 1.09728 };
+const wscUnits = (h, c) => { const t = unitOf(h, c.temp, '°C'), r = unitOf(h, c.rain, 'mm'), g = unitOf(h, c.gust, 'km/h'), inch = /^in/i.test(r); return { t: esc(t), r: esc(r), g: esc(g), rd: inch ? 2 : 1, C: (v) => (v == null ? v : /F/.test(t) ? (v - 32) / 1.8 : v), MM: (v) => (v == null ? v : inch ? v * 25.4 : v) }; };
 const WSC_LANG = (h) => { const l = ((h && ((h.locale && h.locale.language) || h.language)) || 'en').slice(0, 2); return l === 'de' ? 'de' : 'en'; };
 const WSC_I18N = {
   en: {
     dirs: ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'],
     comp: ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'],
-    range: { day: 'Day', week: 'Week', month: 'Month', year: 'Year' },
+    range: { day: 'Day', week: 'Week', month: 'Month', year: 'Year', all: 'All' },
+    last: { day: 'Last 24 hours', week: 'Last 7 days', month: 'Last 30 days', year: 'Last 12 months', all: 'All data' }, wk: 'Week', prev: 'Previous year', back: 'Back', fwd: 'Forward', cmp: 'Compare with previous year', nocmp: 'no data for the previous year', gap: 'Gap = no data',
+    heat: { title: 'Months at a glance', mean: 'Ø temp.', max: 'Max', min: 'Min', rain: 'Rain', year: 'Year', part: '* incomplete' },
+    rec: { title: 'Records', hot: 'Warmest', cold: 'Coldest', span: 'Largest daily range', wet: 'Wettest day', gust: 'Strongest gust', dry: 'Longest dry spell', days: 'days', since: 'since' },
+    day: { title: 'Notable days per year', ice: 'Ice days', icex: 'max below 0 °C', frost: 'Frost days', frostx: 'min below 0 °C', summer: 'Summer days', summerx: 'max 25 °C or more', hot: 'Hot days', hotx: 'max 30 °C or more', trop: 'Tropical nights', tropx: 'not below 20 °C', rain: 'Rain days', rainx: '1 mm or more', sum: 'Rain total', avg: 'Ø temperature', from: 'from' },
+    otd: { title: 'On this day', today: 'today so far', max: 'Max', min: 'Min', rain: 'Rain', gust: 'Gust' },
     clock: '', now: 'Live · just updated', secs: (s) => `Live · updated ${s} s ago`, mins: (live, m) => `${live ? 'Live' : 'No new data'} · updated ${m} min ago`,
     feels: (v) => `feels like ${v}°`, hum: (v) => `${v} % humidity`, wind: (v, d) => `💨 ${v} km/h${d ? ' from ' + d : ''}`, rain: (v) => `☔ ${v} mm today`, press: (v) => `⏲ ${v} hPa`,
     pond: { full: '🐟 Pond filled', drain: '🎣 Pond is being drained', fill: (p) => `💧 Pond is filling · ${p} %`, empty: (m) => `🌾 Pond drained · filling from ${m}` },
@@ -31,7 +42,12 @@ const WSC_I18N = {
   de: {
     dirs: ['N', 'NNO', 'NO', 'ONO', 'O', 'OSO', 'SO', 'SSO', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'],
     comp: ['N', 'NO', 'O', 'SO', 'S', 'SW', 'W', 'NW'],
-    range: { day: 'Tag', week: 'Woche', month: 'Monat', year: 'Jahr' },
+    range: { day: 'Tag', week: 'Woche', month: 'Monat', year: 'Jahr', all: 'Alles' },
+    last: { day: 'Letzte 24 Stunden', week: 'Letzte 7 Tage', month: 'Letzte 30 Tage', year: 'Letzte 12 Monate', all: 'Alle Daten' }, wk: 'Woche', prev: 'Vorjahr', back: 'Zurück', fwd: 'Vor', cmp: 'Mit dem Vorjahr vergleichen', nocmp: 'keine Vorjahresdaten', gap: 'Lücke = keine Daten',
+    heat: { title: 'Monate auf einen Blick', mean: 'Ø Temp.', max: 'Max', min: 'Min', rain: 'Regen', year: 'Jahr', part: '* unvollständig' },
+    rec: { title: 'Rekorde', hot: 'Wärmste Messung', cold: 'Kälteste Messung', span: 'Größter Unterschied an einem Tag', wet: 'Nassester Tag', gust: 'Stärkste Böe', dry: 'Längste Trockenzeit', days: 'Tage', since: 'seit' },
+    day: { title: 'Besondere Tage je Jahr', ice: 'Eistage', icex: 'ganztags unter 0 °C', frost: 'Frosttage', frostx: 'zeitweise unter 0 °C', summer: 'Sommertage', summerx: 'ab 25 °C', hot: 'Hitzetage', hotx: 'ab 30 °C', trop: 'Tropennächte', tropx: 'nicht unter 20 °C', rain: 'Regentage', rainx: 'ab 1 mm', sum: 'Regen gesamt', avg: 'Ø Temperatur', from: 'ab' },
+    otd: { title: 'Heute vor Jahren', today: 'heute bisher', max: 'Max', min: 'Min', rain: 'Regen', gust: 'Böe' },
     clock: ' Uhr', now: 'Live · gerade aktualisiert', secs: (s) => `Live · aktualisiert vor ${s} s`, mins: (live, m) => `${live ? 'Live' : 'Keine neuen Daten'} · aktualisiert vor ${m} min`,
     feels: (v) => `gefühlt ${v}°`, hum: (v) => `${v} % Feuchte`, wind: (v, d) => `💨 ${v} km/h${d ? ' aus ' + d : ''}`, rain: (v) => `☔ ${v} mm heute`, press: (v) => `⏲ ${v} hPa`,
     pond: { full: '🐟 Teich gefüllt', drain: '🎣 Abfischen · Teich wird abgelassen', fill: (p) => `💧 Teich wird gefüllt · ${p} %`, empty: (m) => `🌾 Teich abgelassen · Füllung ab ${m}` },
@@ -42,12 +58,49 @@ const WSC_I18N = {
     sum: 'Summe', avg: 'Durchschn.', min: 'Min', max: 'Max',
   },
 };
-const VARIANTS = ['header', 'range', 'dial', 'thermo', 'rain', 'compass', 'rose', 'chart'];
-const NOENTITY = ['header', 'range'];
+const REVIEW = ['heat', 'records', 'days', 'thisday'];
+const VARIANTS = ['header', 'range', 'dial', 'thermo', 'rain', 'compass', 'rose', 'chart', ...REVIEW];
+const NOENTITY = ['header', 'range', ...REVIEW];
 const BLUES = ['#9bd8ff', '#4aa3e8', '#1f5fa8'];
 const rid = () => Math.random().toString(36).slice(2, 9);
-const RANGES = { day: { h: 24, p: '5minute', bar: 'hour' }, week: { h: 168, p: 'hour', bar: 'day' }, month: { h: 720, p: 'day', bar: 'day' }, year: { h: 8760, p: 'day', bar: 'month' } };
+const RANGES = { day: { h: 24, p: '5minute', bar: 'hour' }, week: { h: 168, p: 'hour', bar: 'day' }, month: { h: 720, p: 'day', bar: 'day' }, year: { h: 8760, p: 'day', bar: 'month' }, all: { p: 'week', bar: 'month' } };
 const getRange = () => { try { const r = localStorage.getItem('pws-station-card-range'); return RANGES[r] ? r : 'day'; } catch (e) { return 'day'; } };
+// Paging: 0 = the rolling window up to now, n = the n-th full calendar period before the current one (not kept across reloads).
+const WSC_NAV = (window.__pwsStationNav = window.__pwsStationNav || { off: 0 });
+const getCmp = () => { try { return localStorage.getItem('pws-station-card-cmp') === '1'; } catch (e) { return false; } };
+const yearBack = (t) => { const d = new Date(t); d.setFullYear(d.getFullYear() - 1); return d.getTime(); };
+const wscWindow = (rk, off, since) => {
+  const now = Date.now(), d = new Date(); d.setHours(0, 0, 0, 0);
+  if (rk === 'all') return { t0: since || now - 3 * 8760 * 3600e3, t1: now };
+  if (!off) return { t0: now - RANGES[rk].h * 3600e3, t1: now };
+  let a, b;
+  if (rk === 'day') { a = new Date(d); a.setDate(a.getDate() - off); b = new Date(a); b.setDate(b.getDate() + 1); }
+  else if (rk === 'week') { a = new Date(d); a.setDate(a.getDate() - (a.getDay() + 6) % 7 - 7 * off); b = new Date(a); b.setDate(b.getDate() + 7); }
+  else if (rk === 'month') { a = new Date(d.getFullYear(), d.getMonth() - off, 1); b = new Date(d.getFullYear(), d.getMonth() - off + 1, 1); }
+  else { a = new Date(d.getFullYear() - off, 0, 1); b = new Date(d.getFullYear() - off + 1, 0, 1); }
+  return { t0: a.getTime(), t1: b.getTime() };
+};
+const isoWeek = (t) => { const d = new Date(t); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + 3 - (d.getDay() + 6) % 7); const j = new Date(d.getFullYear(), 0, 4, 12); return 1 + Math.round(((d - j) / 864e5 - 3 + (j.getDay() + 6) % 7) / 7); };
+// First recorded month, shared by all cards.
+let wscFirst = null;
+const wscSince = (h, id) => wscFirst || (wscFirst = h.callWS({ type: 'recorder/statistics_during_period', start_time: '2000-01-01T00:00:00Z', statistic_ids: [id], period: 'month', types: ['mean', 'change'] })
+  .then((m) => { const r = (m && m[id]) || []; if (!r.length) return null; const e = new Date(r[0].end).toISOString(); return h.callWS({ type: 'recorder/statistics_during_period', start_time: new Date(r[0].start).toISOString(), end_time: e, statistic_ids: [id], period: 'day', types: ['mean', 'change'] }).then((d) => ((d && d[id] && d[id][0]) || r[0]).start); })
+  .catch((e) => { wscFirst = null; throw e; }));
+// Daily values of the whole archive, shared by the review cards for ten minutes.
+const wscDays = {};
+const wscArchive = (h, c) => {
+  const ids = [c.temp, c.rain, c.gust].filter(Boolean), key = ids.join(), e = wscDays[key];
+  if (e && Date.now() - e.t < 600000) return e.p;
+  const p = h.callWS({ type: 'recorder/statistics_during_period', start_time: '2000-01-01T00:00:00Z', statistic_ids: ids, period: 'day', types: ['min', 'mean', 'max', 'change'] }).then((d) => {
+    const m = new Map(), get = (t) => { const x = new Date(t), k = `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; if (!m.has(k)) m.set(k, { k, t, y: x.getFullYear(), m: x.getMonth(), d: x.getDate() }); return m.get(k); };
+    ((d && d[c.temp]) || []).forEach((r) => { const o = get(r.start); o.min = r.min; o.max = r.max; o.mean = r.mean; });
+    ((d && d[c.rain]) || []).forEach((r) => { if (r.change != null) get(r.start).rain = Math.max(0, r.change); });
+    ((d && d[c.gust]) || []).forEach((r) => { get(r.start).gust = r.max; });
+    return [...m.values()].sort((a, b) => a.t - b.t);
+  });
+  wscDays[key] = { t: Date.now(), p }; p.catch(() => { delete wscDays[key]; });
+  return p;
+};
 // Colours follow the Home Assistant theme; `theme: dark|light` forces a fixed palette.
 const VARS = 'ha-card{--wb:var(--ha-card-background,var(--card-background-color,#fff));--wt:var(--primary-text-color,#212121);--w2:var(--secondary-text-color,#727272);--wg:var(--divider-color,rgba(0,0,0,.12));--wh:var(--secondary-background-color,#eceff1);--wa:var(--primary-color,#03a9f4)}'
   + 'ha-card.dk{--wb:#1b1f24;--wt:#eef1f4;--w2:#9aa3ab;--wg:#343a41;--wh:#2a3037;background:#1b1f24}ha-card.lt{--wb:#fff;--wt:#22272c;--w2:#6b737b;--wg:#e3e6e9;--wh:#eef0f2;background:#fff}';
@@ -96,6 +149,31 @@ button.on,a.l.on{background:var(--wb);color:var(--wt);box-shadow:0 1px 3px rgba(
 .nav a.l{color:rgba(255,255,255,.85)}.nav a.l:hover{color:#fff}.nav a.l.on{background:rgba(255,255,255,.92);color:#14181c;text-shadow:none}
 .k{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--w2);margin:0 0 6px;min-height:18px}
 .k span{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}.k b{color:var(--wt);font-weight:500}
+.k i.p{opacity:.45}
+ha-card.range{flex-wrap:wrap;gap:8px 14px}
+.pg{display:inline-flex;align-items:center;gap:4px;min-width:250px;justify-content:center}
+.pg b{font-weight:500;font-size:14px;min-width:160px;text-align:center}
+.pg button,.cp{border:1px solid var(--wg);background:none;color:var(--wt);font:inherit;font-size:18px;line-height:1;min-width:40px;height:40px;border-radius:10px;cursor:pointer}
+.pg button:disabled{opacity:.3;cursor:default}
+.cp{font-size:13px;padding:0 12px}.cp.on{background:var(--wa);border-color:var(--wa);color:var(--text-primary-color,#fff)}
+.cp:disabled{opacity:.4;cursor:default}
+button:focus-visible{outline:2px solid var(--wa);outline-offset:2px}
+ha-card.heat,ha-card.records,ha-card.days,ha-card.thisday{cursor:default;container-type:inline-size}
+.hh{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:space-between;margin-bottom:12px}
+.hm{display:grid;grid-template-columns:auto repeat(12,minmax(0,1fr)) minmax(0,1.35fr);gap:3px;font-size:13px;font-variant-numeric:tabular-nums}
+.hm>span{display:flex;align-items:center;justify-content:center;min-height:42px;border-radius:6px;white-space:nowrap}
+.hm>.mh{min-height:20px;font-size:12px;color:var(--w2)}.hm>.yh{padding-right:8px;font-weight:500}.hm>.e{background:var(--wh);opacity:.5}
+.hm>.ys{font-weight:600;border:1px solid var(--wg);margin-left:4px}
+.hm .n{display:none}
+.nt{font-size:12px;color:var(--w2);margin-top:8px}
+.rl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:10px}
+.rl>div{border:1px solid var(--wg);border-radius:10px;padding:12px 14px}
+.rl .rn1{font-size:13px;color:var(--w2)}.rl .rv{font-size:24px;font-weight:500;line-height:1.3}.rl .rd1{font-size:13px}
+.rl .ry{font-size:12px;color:var(--w2);margin-top:6px;line-height:1.5}
+.tb{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+.tb th{font-weight:500;color:var(--w2);font-size:13px;text-align:right;padding:4px 0 8px 10px}.tb td{text-align:right;padding:8px 0 8px 10px;border-top:1px solid var(--wg);white-space:nowrap}
+.tb td:first-child,.tb th:first-child{text-align:left;padding-left:0;white-space:normal}.tb small{display:block;color:var(--w2);font-size:12px;font-weight:400}
+@container (max-width:640px){.hm{gap:2px;font-size:11px}.hm>span{min-height:34px;border-radius:4px}.hm .n{display:inline}.hm .w{display:none}.hm>.yh{padding-right:3px}.hm>.mh{font-size:10px}.hm>.ys{margin-left:2px}}
 `;
 
 class WeatherStationCard extends HTMLElement {
@@ -103,8 +181,9 @@ class WeatherStationCard extends HTMLElement {
   setConfig(c) {
     if (!c || !VARIANTS.includes(c.variant)) throw new Error('variant must be one of ' + VARIANTS.join(', '));
     if (!NOENTITY.includes(c.variant) && !c.entity) throw new Error('entity is required');
+    if (REVIEW.includes(c.variant) && (!c.temp || !c.rain)) throw new Error('temp and rain are required');
     if (c.variant === 'rain' && !c.stat_entity) throw new Error('stat_entity is required for the rain variant');
-    this._c = c; this._stats = null; this._bins = null; this._chart = null; this._sig = null; this._last = 0; this._roseH = c.hours || 24;
+    this._c = c; this._stats = null; this._bins = null; this._chart = null; this._sig = null; this._last = 0; this._roseH = c.hours || 24; this._days = null; this._mode = this._mode || 'mean';
     if (!this.shadowRoot) this.attachShadow({ mode: 'open' });
   }
   get _t() { return WSC_I18N[WSC_LANG(this._hass)]; }
@@ -114,9 +193,9 @@ class WeatherStationCard extends HTMLElement {
     this._hass = h;
     if (!this._c) return;
     const v = this._c.variant, now = Date.now();
-    if (!['header', 'range', 'compass'].includes(v) && now - this._last > 300000) { this._last = now; this._load(); }
+    if (!['header', 'compass'].includes(v) && now - this._last > 300000) { this._last = now; this._load(); }
     const st = this._c.entity && h.states[this._c.entity];
-    const sig = v === 'chart' || v === 'range' ? v + WSC_LANG(h) : v === 'header' ? (() => { const P = this._pond(); return [this._phase(), this._raining(), this._frost(), P.st, Math.round(P.L * 25), new Date().getMonth(), WSC_LANG(h)].join('|'); })() : st ? st.state + WSC_LANG(h) : 'x';
+    const sig = v === 'chart' || v === 'range' || REVIEW.includes(v) ? v + WSC_LANG(h) : v === 'header' ? (() => { const P = this._pond(); return [this._phase(), this._raining(), this._frost(), P.st, Math.round(P.L * 25), new Date().getMonth(), WSC_LANG(h)].join('|'); })() : st ? st.state + WSC_LANG(h) : 'x';
     if (sig !== this._sig) { this._sig = sig; this._render(); }
     if (v === 'header') this._hdrUpd();
   }
@@ -143,6 +222,8 @@ class WeatherStationCard extends HTMLElement {
     try {
       if (c.variant === 'rose') await this._loadRose();
       else if (c.variant === 'chart') await this._loadChart();
+      else if (REVIEW.includes(c.variant)) this._days = await wscArchive(h, c);
+      else if (c.variant === 'range') { if (c.since_entity) this._since = await wscSince(h, c.since_entity); }
       else if (c.variant === 'rain') {
         const id = c.stat_entity, now = new Date();
         const tot = await Promise.all(['month', 'year'].map((p) => h.callWS({ type: 'recorder/statistic_during_period', statistic_id: id, calendar: { period: p }, types: ['change'] })));
@@ -183,10 +264,24 @@ class WeatherStationCard extends HTMLElement {
   }
 
   async _loadChart() {
-    const c = this._c, rk = getRange(), R = RANGES[rk], series = this._series();
-    const ids = [...new Set(series.map((s) => s.entity || c.entity))], t0 = Date.now() - R.h * 3600e3;
-    const d = await this._hass.callWS({ type: 'recorder/statistics_during_period', start_time: new Date(t0).toISOString(), statistic_ids: ids, period: c.mode === 'bar' ? R.bar : R.p, types: c.mode === 'bar' ? ['change'] : ['min', 'mean', 'max'] });
-    if (rk === getRange()) this._chart = { rk, d: d || {}, t0, t1: Date.now() };
+    const c = this._c, rk = getRange(), off = rk === 'all' ? 0 : WSC_NAV.off, cmp = getCmp() && rk !== 'all', key = [rk, off, cmp].join(), R = RANGES[rk], series = this._series(), bar = c.mode === 'bar';
+    const ids = [...new Set(series.map((s) => s.entity || c.entity))], since = rk === 'all' ? await wscSince(this._hass, ids[0]) : null, { t0, t1 } = wscWindow(rk, off, since);
+    // 5-minute values are only kept for about ten days, older days use hourly values.
+    const per = (a) => (bar ? R.bar : R.p === '5minute' && Date.now() - a > 8 * 864e5 ? 'hour' : R.p);
+    const get = (a, b) => this._hass.callWS({ type: 'recorder/statistics_during_period', start_time: new Date(a).toISOString(), end_time: new Date(b).toISOString(), statistic_ids: ids, period: per(a), types: bar ? ['change'] : ['min', 'mean', 'max'] }).then((o) => { if (o && per(a) === '5minute') ids.forEach((i) => { const k = SPEED[unitOf(this._hass, i, '')]; if (k && o[i]) o[i] = wscCalm(o[i], k); }); return o; });
+    const p0 = yearBack(t0), [d, q] = await Promise.all([get(t0, t1), cmp && c.mode !== 'dots' ? get(p0, yearBack(t1)) : null]);
+    if (key === [getRange(), getRange() === 'all' ? 0 : WSC_NAV.off, getCmp() && getRange() !== 'all'].join()) this._chart = { rk, off, d: d || {}, q, t0, t1, step: { '5minute': 3e5, hour: 36e5, day: 864e5, week: 6048e5 }[per(t0)], qstep: { '5minute': 3e5, hour: 36e5, day: 864e5, week: 6048e5 }[per(p0)] };
+  }
+
+  _range() {
+    const T = this._t, loc = this._loc, rk = getRange(), off = rk === 'all' ? 0 : WSC_NAV.off, w = wscWindow(rk, off, this._since), D = (t, o) => new Date(t).toLocaleDateString(loc, o);
+    let l = T.last[rk];
+    if (off) l = rk === 'day' ? D(w.t0, { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' }) : rk === 'week' ? `${T.wk} ${isoWeek(w.t0)} · ${D(w.t0, { day: 'numeric', month: 'numeric' })}–${D(w.t1 - 1, { day: 'numeric', month: 'numeric', year: 'numeric' })}` : rk === 'month' ? D(w.t0, { month: 'long', year: 'numeric' }) : String(new Date(w.t0).getFullYear());
+    else if (rk === 'all' && this._since) l = `${T.rec.since} ${D(this._since, { day: 'numeric', month: 'long', year: 'numeric' })}`;
+    const first = rk === 'all' || (this._since != null && wscWindow(rk, off + 1).t1 <= this._since);
+    return `<div class="b">${Object.keys(RANGES).map((k) => `<button data-r="${k}" class="${k === rk ? 'on' : ''}">${T.range[k]}</button>`).join('')}</div>`
+      + `<div class="pg"><button data-o="1" aria-label="${T.back}" ${first ? 'disabled' : ''}>‹</button><b>${l}</b><button data-o="-1" aria-label="${T.fwd}" ${off ? '' : 'disabled'}>›</button></div>`
+      + `<button class="cp${getCmp() && rk !== 'all' ? ' on' : ''}" data-cmp="1" title="${T.cmp}" aria-pressed="${getCmp()}" ${rk === 'all' ? 'disabled' : ''}>${T.prev}</button>`;
   }
 
   _render() {
@@ -196,7 +291,8 @@ class WeatherStationCard extends HTMLElement {
     const name = c.name || (st && st.attributes.friendly_name) || '';
     let body;
     if (c.variant === 'header') body = this._header();
-    else if (c.variant === 'range') { const rk = getRange(); body = `<div class="b">${Object.keys(RANGES).map((k) => `<button data-r="${k}" class="${k === rk ? 'on' : ''}">${T.range[k]}</button>`).join('')}</div>`; }
+    else if (c.variant === 'range') body = this._range();
+    else if (REVIEW.includes(c.variant)) body = this._days ? (c.variant === 'days' ? this._dayTable() : this['_' + c.variant]()) : `<div class="nt">${T.loading}</div>`;
     else if (c.variant === 'chart') body = `<div class="hd"><span class="t">${esc(name)}</span><span class="u">${unit}</span></div>${this._chartBody(unit)}`;
     else {
       const v = st ? parseFloat(st.state) : NaN, dec = clamp(Math.round(num(c.decimals, 1)), 0, 6), val = isNaN(v) ? '–' : v.toLocaleString(this._loc, { minimumFractionDigits: dec, maximumFractionDigits: dec });
@@ -213,9 +309,16 @@ class WeatherStationCard extends HTMLElement {
       this._loadRose().then(() => this._render()).catch((e) => console.warn('pws-station-card', e));
     }));
     this.shadowRoot.querySelectorAll('button[data-r]').forEach((b) => b.addEventListener('click', () => {
+      WSC_NAV.off = 0;
       try { localStorage.setItem('pws-station-card-range', b.dataset.r); } catch (e) { /* no storage: selection is not kept */ }
       window.dispatchEvent(new Event('pws-station-card-range'));
     }));
+    this.shadowRoot.querySelectorAll('button[data-o]').forEach((b) => b.addEventListener('click', () => { WSC_NAV.off = Math.max(0, WSC_NAV.off + Number(b.dataset.o)); window.dispatchEvent(new Event('pws-station-card-range')); }));
+    this.shadowRoot.querySelectorAll('button[data-cmp]').forEach((b) => b.addEventListener('click', () => {
+      try { localStorage.setItem('pws-station-card-cmp', getCmp() ? '0' : '1'); } catch (e) { /* no storage */ }
+      window.dispatchEvent(new Event('pws-station-card-range'));
+    }));
+    this.shadowRoot.querySelectorAll('button[data-m]').forEach((b) => b.addEventListener('click', () => { this._mode = b.dataset.m; this._render(); }));
     this.shadowRoot.querySelectorAll('a[data-p]').forEach((a) => a.addEventListener('click', (ev) => {
       ev.preventDefault(); history.pushState(null, '', a.dataset.p);
       window.dispatchEvent(new CustomEvent('location-changed', { detail: { replace: false } }));
@@ -426,12 +529,15 @@ class WeatherStationCard extends HTMLElement {
 
   _chartBody(unit) {
     const c = this._c, T = this._t, loc = this._loc, ch = this._chart, series = this._series(), bar = c.mode === 'bar', dots = c.mode === 'dots';
-    const W = 600, H = 240, X0 = 44, X1 = 596, Y0 = 8, Y1 = 212, dec = clamp(Math.round(num(c.decimals, 1)), 0, 6);
+    const small = window.matchMedia('(max-width:600px)').matches, W = small ? 380 : 600, H = 240, X0 = small ? 36 : 44, X1 = W - 4, Y0 = 8, Y1 = 212, dec = clamp(Math.round(num(c.decimals, 1)), 0, 6);
     const msg = (m) => `<div class="k"></div><svg class="c" viewBox="0 0 ${W} ${H}"><text x="${W / 2}" y="${H / 2}" text-anchor="middle" font-size="13" fill="var(--w2)">${m}</text></svg>`;
     if (!ch) return msg(T.loading);
     const rows = series.map((s) => (ch.d[s.entity || c.entity] || []).filter((r) => r[s.stat] != null));
-    const all = rows.flatMap((r, i) => r.map((x) => x[series[i].stat]));
-    if (!all.length) return msg(T.notenough);
+    // Previous year: one pale series (the mean, or whatever the card shows first), moved forward by a year.
+    const pi = Math.max(0, series.findIndex((s) => s.stat === 'mean')), fw = (t) => { const d = new Date(t); d.setFullYear(d.getFullYear() + 1); return d.getTime(); };
+    const prev = ch.q ? (ch.q[series[pi].entity || c.entity] || []).filter((r) => r[series[pi].stat] != null).map((r) => ({ ...r, start: fw(r.start), end: fw(r.end) })) : [];
+    const cur = rows.flatMap((r, i) => r.map((x) => x[series[i].stat])), all = cur.concat(prev.map((x) => x[series[pi].stat]));
+    if (!cur.length) return msg(T.notenough);
     let lo = Math.min(...all), hi = Math.max(...all);
     if (bar) lo = 0;
     lo = num(c.ymin, lo);
@@ -443,23 +549,83 @@ class WeatherStationCard extends HTMLElement {
     const sd = Math.max(0, Math.ceil(-Math.log10(step) - 1e-9) + (step / mag === 2.5 ? 1 : 0));
     const X = (t) => X0 + (X1 - X0) * (t - ch.t0) / (ch.t1 - ch.t0), Y = (v) => Y1 - (Y1 - Y0) * (v - lo) / (hi - lo);
     let s = '';
-    for (let v = lo; v <= hi + step / 2; v += step) s += `<line x1="${X0}" y1="${f(Y(v))}" x2="${X1}" y2="${f(Y(v))}" stroke="var(--wg)" stroke-width="1"/><text x="${X0 - 8}" y="${f(Y(v) + 3.5)}" text-anchor="end" font-size="10.5" fill="var(--w2)">${v.toFixed(sd)}</text>`;
+    for (let v = lo; v <= hi + step / 2; v += step) s += `<line x1="${X0}" y1="${f(Y(v))}" x2="${X1}" y2="${f(Y(v))}" stroke="var(--wg)" stroke-width="1"/><text x="${X0 - 8}" y="${f(Y(v) + 3.5)}" text-anchor="end" font-size="${small ? 11.5 : 10.5}" fill="var(--w2)">${v.toFixed(sd)}</text>`;
     s += `<line x1="${X0}" y1="${Y1}" x2="${X1}" y2="${Y1}" stroke="var(--w2)" stroke-width="1" opacity=".6"/>`;
-    const fmt = { day: (d) => String(d.getHours()).padStart(2, '0'), week: (d) => d.toLocaleDateString(loc, { weekday: 'short', day: 'numeric' }), month: (d) => d.toLocaleDateString(loc, { day: 'numeric', month: 'numeric' }), year: (d) => d.toLocaleDateString(loc, { month: 'short' }) }[ch.rk];
+    const fmt = { day: (d) => String(d.getHours()).padStart(2, '0'), week: (d) => d.toLocaleDateString(loc, { weekday: 'short', day: 'numeric' }), month: (d) => d.toLocaleDateString(loc, { day: 'numeric', month: 'numeric' }), year: (d) => d.toLocaleDateString(loc, { month: 'short' }), all: (d) => (d.getMonth() ? d.toLocaleDateString(loc, { month: 'short' }) : String(d.getFullYear())) }[ch.rk];
     const ticks = [], d = new Date(ch.t0);
     if (ch.rk === 'day') { d.setMinutes(0, 0, 0); d.setHours(d.getHours() + 1); for (; d.getTime() <= ch.t1; d.setHours(d.getHours() + 2)) ticks.push(new Date(d)); }
+    else if (ch.rk === 'all') { const mon = Math.max(1, Math.ceil((ch.t1 - ch.t0) / 2628e6 / 12)), q = [1, 2, 3, 6, 12].find((n) => n >= mon) || 12; d.setDate(1); d.setHours(0, 0, 0, 0); do d.setMonth(d.getMonth() + 1); while (d.getMonth() % q); for (; d.getTime() <= ch.t1; d.setMonth(d.getMonth() + q)) ticks.push(new Date(d)); }
     else if (ch.rk === 'year') { d.setDate(1); d.setHours(0, 0, 0, 0); d.setMonth(d.getMonth() + 1); for (; d.getTime() <= ch.t1; d.setMonth(d.getMonth() + 1)) ticks.push(new Date(d)); }
     else { d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + 1); for (; d.getTime() <= ch.t1; d.setDate(d.getDate() + (ch.rk === 'week' ? 1 : 3))) ticks.push(new Date(d)); }
-    ticks.forEach((t) => { const x = X(t.getTime()); s += `<line x1="${f(x)}" y1="${Y1}" x2="${f(x)}" y2="${Y1 + 4}" stroke="var(--w2)" stroke-width="1" opacity=".6"/><text x="${f(x)}" y="${Y1 + 17}" text-anchor="middle" font-size="10.5" fill="var(--w2)">${fmt(t)}</text>`; });
+    ticks.forEach((t) => { const x = X(t.getTime()); s += `<line x1="${f(x)}" y1="${Y1}" x2="${f(x)}" y2="${Y1 + 4}" stroke="var(--w2)" stroke-width="1" opacity=".6"/><text x="${f(x)}" y="${Y1 + 17}" text-anchor="middle" font-size="${small ? 11.5 : 10.5}" fill="var(--w2)">${fmt(t)}</text>`; });
+    // A gap in the record stays a gap: the line starts anew after missing values.
+    let gaps = false;
+    const line = (r, st, step) => r.map((x, j) => { const gap = j && step && x.start - r[j - 1].end > step * 1.5; if (gap) gaps = true; return `${j && !gap ? 'L' : 'M'}${f(clamp(X((x.start + x.end) / 2), X0, X1))},${f(Y(clamp(x[st], lo, hi)))}`; }).join('');
+    const both = bar && prev.length;
+    if (both) prev.forEach((x) => { const a = Math.max(X0, X(x.start)), b = Math.min(X1, X(x.end)), v = x[series[pi].stat], y = Y(clamp(v, lo, hi)); if (b - a > 0.5 && v > 0) s += `<rect x="${f(a + 0.5)}" y="${f(y)}" width="${f(Math.max(1, (b - a) / 2 - 1))}" height="${f(Y1 - y)}" rx="${b - a > 12 ? 2 : 0}" fill="var(--w2)" opacity=".45"/>`; });
+    else if (prev.length) s += `<path d="${line(prev, series[pi].stat, ch.qstep)}" fill="none" stroke="var(--w2)" stroke-width="2" opacity=".55" stroke-dasharray="5 4" stroke-linejoin="round"/>`;
+    gaps = false;
     rows.forEach((r, i) => {
       const st = series[i].stat, col = series[i].color;
-      if (bar) r.forEach((x) => { const a = Math.max(X0, X(x.start)), b = Math.min(X1, X(x.end)), y = Y(clamp(x[st], lo, hi)); if (b - a > 0.5 && x[st] > 0) s += `<rect x="${f(a + 0.5)}" y="${f(y)}" width="${f(Math.max(1, b - a - 1))}" height="${f(Y1 - y)}" rx="${b - a > 6 ? 2 : 0}" fill="${col}"/>`; });
+      if (bar) r.forEach((x) => { const b = Math.min(X1, X(x.end)), a0 = Math.max(X0, X(x.start)), a = both ? (a0 + b) / 2 : a0, y = Y(clamp(x[st], lo, hi)); if (b - a > 0.5 && x[st] > 0) s += `<rect x="${f(a + 0.5)}" y="${f(y)}" width="${f(Math.max(1, b - a - 1))}" height="${f(Y1 - y)}" rx="${b - a > 6 ? 2 : 0}" fill="${col}"/>`; });
       else if (dots) r.forEach((x) => { s += `<circle cx="${f(X((x.start + x.end) / 2))}" cy="${f(Y(x[st]))}" r="1.8" fill="${col}"/>`; });
-      else s += `<path d="${r.map((x, j) => `${j ? 'L' : 'M'}${f(clamp(X((x.start + x.end) / 2), X0, X1))},${f(Y(clamp(x[st], lo, hi)))}`).join('')}" fill="none" stroke="${col}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+      else s += `<path d="${line(r, st, ch.step)}" fill="none" stroke="${col}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
     });
     const agg = (r, st) => { const a = r.map((x) => x[st]), sum = a.reduce((p, q) => p + q, 0); return st === 'min' ? Math.min(...a) : st === 'max' ? Math.max(...a) : st === 'change' ? sum : sum / a.length; };
     const pills = rows.map((r, i) => `<span><i style="background:${series[i].color}"></i>${esc(series[i].label)}${dots || !r.length ? '' : ` <b>${agg(r, series[i].stat).toLocaleString(loc, { minimumFractionDigits: dec, maximumFractionDigits: dec })} ${unit}</b>`}</span>`).join('');
-    return `<div class="k">${pills}</div><svg class="c" viewBox="0 0 ${W} ${H}">${s}</svg>`;
+    const pp = !ch.q ? '' : prev.length ? `<span><i class="p" style="background:var(--w2)"></i>${T.prev} <b>${agg(prev, series[pi].stat).toLocaleString(loc, { minimumFractionDigits: dec, maximumFractionDigits: dec })} ${unit}</b></span>` : `<span>${T.nocmp}</span>`;
+    return `<div class="k">${pills}${pp}${gaps ? `<span>${T.gap}</span>` : ''}</div><svg class="c" viewBox="0 0 ${W} ${H}">${s}</svg>`;
+  }
+
+  _num(x, dec = 1) { return x == null || isNaN(x) ? '–' : Number(x).toLocaleString(this._loc, { minimumFractionDigits: dec, maximumFractionDigits: dec }).replace('-', '−'); }
+  _date(t, o) { return new Date(t).toLocaleDateString(this._loc, o || { day: 'numeric', month: 'long', year: 'numeric' }); }
+  _years() { return [...new Set(this._days.map((d) => d.y))]; }
+
+  // Review: one row per year, one tile per month.
+  _heat() {
+    const T = this._t.heat, m = this._mode, rain = m === 'rain', D = this._days, now = new Date(), U = wscUnits(this._hass, this._c), un = rain ? U.r : U.t, dec = rain ? U.rd - 1 : 1;
+    const val = (a) => { const v = a.map((d) => d[m]).filter((x) => x != null); if (!v.length) return null; return rain ? v.reduce((p, q) => p + q, 0) : m === 'max' ? Math.max(...v) : m === 'min' ? Math.min(...v) : v.reduce((p, q) => p + q, 0) / v.length; };
+    const TS = [[-15, 79, 111, 240], [-3, 95, 182, 242], [5, 95, 208, 196], [12, 155, 212, 106], [19, 242, 201, 76], [27, 242, 153, 74], [36, 229, 83, 61]], RS = [[0, 226, 240, 247], [40, 120, 196, 226], [90, 45, 140, 185]];
+    const shade = (x) => { const v = rain ? U.MM(x) : U.C(x), S = rain ? RS : TS; if (v <= S[0][0]) return S[0].slice(1); for (let i = 1; i < S.length; i++) if (v <= S[i][0]) { const k = (v - S[i - 1][0]) / (S[i][0] - S[i - 1][0]); return [1, 2, 3].map((j) => Math.round(S[i - 1][j] + k * (S[i][j] - S[i - 1][j]))); } return S[S.length - 1].slice(1); };
+    const cell = (v, cls, part, tip) => `<span class="${cls}" title="${tip}" ${cls ? '' : `style="background:rgb(${shade(v).join()});color:#12181d"`}><span class="w">${this._num(v, dec)}${part ? '*' : ''}</span><span class="n">${this._num(v, rain ? dec : 0)}${part ? '*' : ''}</span></span>`;
+    let any = false, h = `<span class="mh"></span>${Array.from({ length: 12 }, (_, i) => `<span class="mh">${new Date(2024, i, 1).toLocaleDateString(this._loc, { month: 'short' }).replace('.', '').slice(0, 3)}</span>`).join('')}<span class="mh">${T.year}</span>`;
+    this._years().reverse().forEach((y) => {
+      h += `<span class="yh">${y}</span>`;
+      for (let i = 0; i < 12; i++) {
+        const a = D.filter((d) => d.y === y && d.m === i && d[m] != null), v = val(a), n = new Date(y, i + 1, 0).getDate(), part = a.length < n - 2 || (y === now.getFullYear() && i === now.getMonth());
+        if (v == null) h += '<span class="e"></span>'; else { any = any || part; h += cell(v, '', part, `${new Date(y, i, 1).toLocaleDateString(this._loc, { month: 'long', year: 'numeric' })}: ${this._num(v, rain ? U.rd : 1)} ${un}`); }
+      }
+      const a = D.filter((d) => d.y === y && d[m] != null), part = a.length < 350; any = any || part;
+      h += cell(val(a), 'ys', part, String(y));
+    });
+    return `<div class="hh"><span class="t">${T.title}</span><div class="b">${['mean', 'max', 'min', 'rain'].map((k) => `<button data-m="${k}" class="${k === m ? 'on' : ''}">${T[k]}</button>`).join('')}</div></div><div class="hm">${h}</div><div class="nt">${un}${any ? ' · ' + T.part : ''}</div>`;
+  }
+
+  _records() {
+    const T = this._t.rec, D = this._days, Y = this._years(), U = wscUnits(this._hass, this._c);
+    const best = (a, fn, lo) => a.reduce((b, d) => { const v = fn(d); return v == null ? b : !b || (lo ? v < b.v : v > b.v) ? { v, d } : b; }, null);
+    const dry = (a) => { let b = null, c = null; a.forEach((d, i) => { const next = i && d.t - a[i - 1].t < 1.6 * 864e5; if (d.rain != null && U.MM(d.rain) < 0.1) { c = c && next ? { v: c.v + 1, d: c.d, e: d } : { v: 1, d, e: d }; if (!b || c.v > b.v) b = c; } else c = null; }); return b; };
+    const L = [['hot', (a) => best(a, (d) => d.max), U.t, 1], ['cold', (a) => best(a, (d) => d.min, true), U.t, 1], ['span', (a) => best(a, (d) => (d.max == null ? null : d.max - d.min)), U.t, 1], ['wet', (a) => best(a, (d) => d.rain), U.r, U.rd], ['gust', (a) => best(a, (d) => d.gust), U.g, 0], ['dry', dry, T.days, 0]];
+    const s = { day: 'numeric', month: 'numeric' };
+    return `<div class="hh"><span class="t">${T.title}</span><span class="u">${D.length ? `${T.since} ${this._date(D[0].t)}` : ''}</span></div><div class="rl">${L.map(([k, fn, u, dec]) => {
+      const b = fn(D); if (!b) return '';
+      const when = k === 'dry' ? `${this._date(b.d.t, s)} – ${this._date(b.e.t)}` : this._date(b.d.t);
+      return `<div><div class="rn1">${T[k]}</div><div class="rv">${this._num(b.v, dec)} ${u}</div><div class="rd1">${when}</div><div class="ry">${[...Y].reverse().map((y) => { const r = fn(D.filter((d) => d.y === y)); return r ? `${y}: ${this._num(r.v, dec)} ${u}${k === 'dry' ? '' : ` (${this._date(r.d.t, s)})`}` : ''; }).filter(Boolean).join('<br>')}</div></div>`;
+    }).join('')}</div>`;
+  }
+
+  _dayTable() {
+    const T = this._t.day, D = this._days, Y = this._years().reverse(), U = wscUnits(this._hass, this._c), C = U.C;
+    const cnt = (fn) => (a) => this._num(a.filter(fn).length, 0);
+    const L = [['ice', cnt((d) => d.max != null && C(d.max) < 0)], ['frost', cnt((d) => d.min != null && C(d.min) < 0)], ['summer', cnt((d) => C(d.max) >= 25)], ['hot', cnt((d) => C(d.max) >= 30)], ['trop', cnt((d) => C(d.min) >= 20)], ['rain', cnt((d) => U.MM(d.rain) >= 1)],
+      ['sum', (a) => this._num(a.reduce((p, d) => p + (d.rain || 0), 0), U.rd - 1) + ' ' + U.r], ['avg', (a) => { const v = a.filter((d) => d.mean != null); return this._num(v.reduce((p, d) => p + d.mean, 0) / v.length) + ' ' + U.t; }]];
+    return `<div class="hh"><span class="t">${T.title}</span></div><table class="tb"><tr><th></th>${Y.map((y) => { const a = D.find((d) => d.y === y); return `<th>${y}${a.m || a.d > 3 ? `<small>${T.from} ${this._date(a.t, { day: 'numeric', month: 'short' })}</small>` : ''}</th>`; }).join('')}</tr>${L.map(([k, fn]) => `<tr><td>${T[k]}${T[k + 'x'] ? `<small>${T[k + 'x']}</small>` : ''}</td>${Y.map((y) => `<td>${fn(D.filter((d) => d.y === y))}</td>`).join('')}</tr>`).join('')}</table>`;
+  }
+
+  _thisday() {
+    const T = this._t.otd, U = wscUnits(this._hass, this._c), n = new Date(), L = this._days.filter((d) => d.m === n.getMonth() && d.d === n.getDate()).reverse();
+    const v = (x, u, dec) => (x == null ? '–' : `${this._num(x, dec)} ${u}`);
+    return `<div class="hh"><span class="t">${T.title}</span><span class="u">${this._date(n, { day: 'numeric', month: 'long' })}</span></div><table class="tb"><tr><th></th>${L.map((d) => `<th>${d.y}${d.y === n.getFullYear() ? `<small>${T.today}</small>` : ''}</th>`).join('')}</tr>${[['max', 'max', U.t, 1], ['min', 'min', U.t, 1], ['rain', 'rain', U.r, U.rd], ['gust', 'gust', U.g, 0]].map(([k, l, u, dec]) => `<tr><td>${T[l]}</td>${L.map((d) => `<td>${v(d[k], u, dec)}</td>`).join('')}</tr>`).join('')}</table>`;
   }
 }
 

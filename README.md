@@ -10,7 +10,7 @@
 Instruments and history charts for a personal weather station in Home Assistant – Ecowitt, Netatmo, Davis, or any sensors you have.
 Two cards in one file:
 
-- **`pws-station-card`** – one card, eight variants: an animated `header`, a round `dial`, a `thermo`meter, a `rain` gauge, a wind `compass`, a wind `rose`, a history `chart` and a shared time `range` switch.
+- **`pws-station-card`** – one card, twelve variants: an animated `header`, a round `dial`, a `thermo`meter, a `rain` gauge, a wind `compass`, a wind `rose`, a history `chart`, a shared time `range` switch, and four review cards for the whole archive: `heat`, `records`, `days` and `thisday`.
 - **`zambretti-forecast-card`** – a short-term forecast computed from your own air pressure and its 3-hour trend (Zambretti rule), plus hints such as frost, fog or a fast pressure drop, and optionally the multi-day forecast of a `weather` entity.
 
 ![Preview](images/preview.png)
@@ -19,6 +19,18 @@ Dials and gauges show **daily, monthly and yearly** max / min / mean from Home A
 
 > [!NOTE]
 > Up to version 1.1.1 this card was called **Weather Station Card** (`custom:weather-station-card`). It was renamed so it can be used next to the card of the same name in the default catalog. If you used it before, change `type: custom:weather-station-card` to `type: custom:pws-station-card` in your dashboards.
+
+### Browse the history
+
+Go back day by day, week by week, month by month or year by year, show everything since the first measurement, and compare any period with the previous year. Gaps are drawn as gaps when the station did not send.
+
+![History with previous year](images/history.png)
+
+### Review of all years
+
+Months at a glance, records, notable days per year and *on this day* – computed from the long-term statistics Home Assistant already has.
+
+![Review cards](images/review.png)
 
 ## Installation
 
@@ -47,8 +59,8 @@ The sensors need a `state_class` (e.g. `measurement`) so that long-term statisti
 
 | Option | Variants | Description |
 |---|---|---|
-| `variant` | all | `header`, `range`, `dial`, `thermo`, `rain`, `compass`, `rose`, `chart` (required) |
-| `entity` | all but `range` | Sensor to show. For `header`: the outdoor temperature |
+| `variant` | all | `header`, `range`, `dial`, `thermo`, `rain`, `compass`, `rose`, `chart`, `heat`, `records`, `days`, `thisday` (required) |
+| `entity` | all but `range` and the review cards | Sensor to show. For `header`: the outdoor temperature |
 | `name` | instruments | Title (default: friendly name) |
 | `unit`, `decimals` | instruments | Override unit / decimal places |
 | `min`, `max` | `dial`, `thermo`, `rain` | Scale (thermo default −20 … 40, rain default 0 … 50) |
@@ -59,6 +71,8 @@ The sensors need a `state_class` (e.g. `measurement`) so that long-term statisti
 | `mode` | `chart` | `line` (default, min/mean/max), `bar` (sums), `dots` (e.g. wind direction) |
 | `series` | `chart` | Custom series: `[{stat: max, label: Gusts, color: '#1f6fb8', entity: sensor.gust}]` |
 | `ymin`, `ymax` | `chart` | Fixed y axis |
+| `since_entity` | `range` | Sensor whose first statistic marks the beginning of *All* and the end of paging back, e.g. the outdoor temperature |
+| `temp`, `rain`, `gust` | `heat`, `records`, `days`, `thisday` | Outdoor temperature and total rain (`total_increasing`), both required; wind gust optional |
 | `theme` | instruments | Colours follow your Home Assistant theme; `dark` or `light` forces a fixed palette |
 | `title`, `location` | `header` | Big title and small subtitle |
 | `feels`, `humidity`, `wind`, `wind_dir`, `rain_today`, `rain_rate`, `pressure` | `header` | Optional sensors for the header line and chips |
@@ -66,7 +80,11 @@ The sensors need a `state_class` (e.g. `measurement`) so that long-term statisti
 | `links` | `header` | Tabs in the header: `[{label: Now, path: /weather/now}]` |
 | `pond` | `header` | Optional seasonal pond (see below) |
 
-The `range` card switches all `chart` cards on the page between day, week, month and year.
+The `range` card controls all `chart` cards on the page: day, week, month, year or everything, paging with ‹ ›, and *Previous year* to compare. Five-minute values are only kept by Home Assistant for about ten days; older days use hourly values.
+
+The review cards use your units (°C or °F, mm or in, km/h, mph, m/s or kn). Frost, summer and rain days are counted by the usual meteorological limits (0 °C, 25 °C, 1 mm …).
+
+Some stations report one impossible gust when the outdoor unit restarts. In the day view a single spike is replaced when it is above 40 km/h, more than five times the average of its five minutes and more than twice its neighbours. The recorded data is not changed.
 
 ### Seasonal pond (optional)
 
@@ -128,6 +146,21 @@ series:
   - {entity: sensor.station_wind_gust, stat: max, label: Gusts, color: '#1f6fb8'}
 ```
 
+```yaml
+type: custom:pws-station-card
+variant: range
+since_entity: sensor.station_outdoor_temperature
+```
+
+```yaml
+# also: records, days, thisday
+type: custom:pws-station-card
+variant: heat
+temp: sensor.station_outdoor_temperature
+rain: sensor.station_total_rain
+gust: sensor.station_wind_gust
+```
+
 ## zambretti-forecast-card
 
 | Option | Description |
@@ -143,7 +176,7 @@ The trend needs about three hours of pressure statistics after the first install
 
 ## Deutsch
 
-Wetterstations-Instrumente und Verlaufsgrafiken für Home Assistant: Kopfbereich mit Tageszeit, Wetter und Jahreszeit, Rundinstrumente mit Tages-, Monats- und Jahreswerten, Thermometer, Regenmesser, Windkompass, Windrose, Diagramme und eine eigene Kurzfrist-Prognose nach der Zambretti-Regel. Die Texte erscheinen automatisch auf Deutsch, wenn Home Assistant auf Deutsch eingestellt ist. Installation über HACS: nach *PWS Station Card* suchen und installieren (falls noch nicht gelistet: als *benutzerdefiniertes Repository*, Typ *Dashboard*).
+Wetterstations-Instrumente und Verlaufsgrafiken für Home Assistant: Kopfbereich mit Tageszeit, Wetter und Jahreszeit, Rundinstrumente mit Tages-, Monats- und Jahreswerten, Thermometer, Regenmesser, Windkompass, Windrose, Diagramme zum Blättern mit Vorjahresvergleich, ein Rückblick über alle Jahre (Monate, Rekorde, besondere Tage, „Heute vor Jahren“) und eine eigene Kurzfrist-Prognose nach der Zambretti-Regel. Die Texte erscheinen automatisch auf Deutsch, wenn Home Assistant auf Deutsch eingestellt ist. Installation über HACS: nach *PWS Station Card* suchen und installieren (falls noch nicht gelistet: als *benutzerdefiniertes Repository*, Typ *Dashboard*).
 
 ## ☕ Support this project
 
