@@ -180,6 +180,15 @@ The trend needs about three hours of pressure statistics after the first install
 
 Wetterstations-Instrumente und Verlaufsgrafiken für Home Assistant: Kopfbereich mit Tageszeit, Wetter und Jahreszeit, Rundinstrumente mit Tages-, Monats- und Jahreswerten, Thermometer, Regenmesser, Windkompass, Windrose, Diagramme zum Blättern mit Vorjahresvergleich, ein Rückblick über alle Jahre (Monate, Rekorde, besondere Tage, „Heute vor Jahren“) und eine eigene Kurzfrist-Prognose nach der Zambretti-Regel. Die Texte erscheinen automatisch auf Deutsch, wenn Home Assistant auf Deutsch eingestellt ist. Installation über HACS: nach *PWS Station Card* suchen und installieren (falls noch nicht gelistet: als *benutzerdefiniertes Repository*, Typ *Dashboard*).
 
+## Accessibility and languages
+
+- Everything that can be tapped also works with the keyboard (Tab, Enter, Space) and shows a visible focus.
+- Drawings and fields have names for screen readers.
+- Animations stop when the system asks for reduced motion.
+- Text contrast is checked in the light and dark default theme (WCAG AA).
+- Values are shown in the units of your sensors (°C/°F, mm/in, km/h, mph, m/s, kn, hPa/inHg …), and thresholds such as frost days or storm gusts are converted. Numbers and times follow your Home Assistant profile (number format, 12/24 hours).
+- Texts are available in English and German; other languages fall back to English. Translations are welcome as a pull request.
+
 ## ☕ Support this project
 
 I build these cards in my free time. If one of them makes your dashboard nicer, you are welcome to buy me a coffee – completely voluntary, and thank you!

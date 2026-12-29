@@ -31,7 +31,7 @@ const WSC_I18N = {
     day: { title: 'Notable days per year', ice: 'Ice days', icex: 'max below 0 °C', frost: 'Frost days', frostx: 'min below 0 °C', summer: 'Summer days', summerx: 'max 25 °C or more', hot: 'Hot days', hotx: 'max 30 °C or more', trop: 'Tropical nights', tropx: 'not below 20 °C', rain: 'Rain days', rainx: '1 mm or more', sum: 'Rain total', avg: 'Ø temperature', from: 'from' },
     otd: { title: 'On this day', today: 'today so far', max: 'Max', min: 'Min', rain: 'Rain', gust: 'Gust' },
     clock: '', now: 'Live · just updated', secs: (s) => `Live · updated ${s} s ago`, mins: (live, m) => `${live ? 'Live' : 'No new data'} · updated ${m} min ago`,
-    feels: (v) => `feels like ${v}°`, hum: (v) => `${v} % humidity`, wind: (v, d) => `💨 ${v} km/h${d ? ' from ' + d : ''}`, rain: (v) => `☔ ${v} mm today`, press: (v) => `⏲ ${v} hPa`,
+    feels: (v) => `feels like ${v}°`, hum: (v) => `${v} % humidity`, wind: (v, d, u) => `💨 ${v} ${u}${d ? ' from ' + d : ''}`, rain: (v, u) => `☔ ${v} ${u} today`, press: (v, u) => `⏲ ${v} ${u}`,
     pond: { full: '🐟 Pond filled', drain: '🎣 Pond is being drained', fill: (p) => `💧 Pond is filling · ${p} %`, empty: (m) => `🌾 Pond drained · filling from ${m}` },
     stat: { max: 'Max', min: 'Min', mean: 'Mean', sum: 'Total', dmax: 'Max / day' }, rows: ['Today', 'Month', 'Year'], peak: 'Highest today', calmp: (p) => `${p} % calm`,
     loading: 'Loading …', nodata: 'No data in this period', calm: 'Calm', calmAll: 'Calm during the whole period',
@@ -49,7 +49,7 @@ const WSC_I18N = {
     day: { title: 'Besondere Tage je Jahr', ice: 'Eistage', icex: 'ganztags unter 0 °C', frost: 'Frosttage', frostx: 'zeitweise unter 0 °C', summer: 'Sommertage', summerx: 'ab 25 °C', hot: 'Hitzetage', hotx: 'ab 30 °C', trop: 'Tropennächte', tropx: 'nicht unter 20 °C', rain: 'Regentage', rainx: 'ab 1 mm', sum: 'Regen gesamt', avg: 'Ø Temperatur', from: 'ab' },
     otd: { title: 'Heute vor Jahren', today: 'heute bisher', max: 'Max', min: 'Min', rain: 'Regen', gust: 'Böe' },
     clock: ' Uhr', now: 'Live · gerade aktualisiert', secs: (s) => `Live · aktualisiert vor ${s} s`, mins: (live, m) => `${live ? 'Live' : 'Keine neuen Daten'} · aktualisiert vor ${m} min`,
-    feels: (v) => `gefühlt ${v}°`, hum: (v) => `${v} % Feuchte`, wind: (v, d) => `💨 ${v} km/h${d ? ' aus ' + d : ''}`, rain: (v) => `☔ ${v} mm heute`, press: (v) => `⏲ ${v} hPa`,
+    feels: (v) => `gefühlt ${v}°`, hum: (v) => `${v} % Feuchte`, wind: (v, d, u) => `💨 ${v} ${u}${d ? ' aus ' + d : ''}`, rain: (v, u) => `☔ ${v} ${u} heute`, press: (v, u) => `⏲ ${v} ${u}`,
     pond: { full: '🐟 Teich gefüllt', drain: '🎣 Abfischen · Teich wird abgelassen', fill: (p) => `💧 Teich wird gefüllt · ${p} %`, empty: (m) => `🌾 Teich abgelassen · Füllung ab ${m}` },
     stat: { max: 'Max', min: 'Min', mean: 'Mittel', sum: 'Summe', dmax: 'Max / Tag' }, rows: ['Heute', 'Monat', 'Jahr'], peak: 'Höchster Wert heute', calmp: (p) => `${p} % windstill`,
     loading: 'Lade …', nodata: 'Keine Daten im Zeitraum', calm: 'Windstill', calmAll: 'Windstill im gesamten Zeitraum',
@@ -204,7 +204,7 @@ const wscKind = (h, id) => {
   if (dc === 'wind_speed' || dc === 'speed') return /gust|b(ö|oe|o)e/i.test(n) ? 'gust' : /wind/i.test(n) || dc === 'wind_speed' ? 'wind' : '';
   if (dc === 'temperature') return /indoor|innen|inside|dew|taupunkt|chill|feel|gef(ü|ue|u)hl|batter/i.test(n) ? 'temp2' : 'temp';
   if (dc === 'precipitation') return /total|gesamt/i.test(n) && total ? 'total' : /daily|today|heute|tag/i.test(n) ? 'daily' : total ? 'rain' : '';
-  if (/pressure$/.test(dc)) return /absolut/i.test(n) ? 'press2' : 'press';
+  if (/pressure$/.test(dc) && !/deficit|vpd/i.test(n)) return /absolut/i.test(n) ? 'press2' : 'press';
   if (/uv/i.test(u) || /uv.?index/i.test(n)) return 'uv';
   return '';
 };
@@ -223,6 +223,41 @@ const wscSuggest = (h, id) => {
   if (k === 'daily' && S.total) return { config: { type, variant: 'rain', entity: id, stat_entity: S.total, ...(/^in/i.test(unitOf(h, id, '')) ? { max: 2 } : {}) } };
   if (k === 'total' || k === 'rain') return [{ label: T.v.chart, config: { type, variant: 'chart', mode: 'bar', entity: id } }, ...(k === 'total' ? review : [])];
   return { config: chart.config };
+};
+// Numbers and times follow the user's Home Assistant profile (number format, 12/24 hours).
+let WSC_F = { n: 'en', t: {} }, WSC_L = null;
+const WSC_SYNC = (h) => {
+  const l = (h && h.locale) || null; if (!l || l === WSC_L) return; WSC_L = l;
+  const num = { comma_decimal: 'en-US', decimal_comma: 'de', space_comma: 'fr', quote_decimal: 'de-CH', system: undefined }, f = l.number_format in num ? num[l.number_format] : l.language || 'en';
+  let n = f; try { new Intl.NumberFormat(f); } catch (e) { n = 'en'; }
+  WSC_F = { n, t: l.time_format === '12' ? { hour: 'numeric', hour12: true } : l.time_format === '24' ? { hourCycle: 'h23' } : {} };
+};
+// Accessibility: keyboard operation, names for screen readers, visible focus, no motion when the system asks for it.
+const WSC_A11Y = (card, o) => {
+  const root = card.shadowRoot; if (!root || root._a11y) return; root._a11y = true;
+  try { const s = new CSSStyleSheet(); s.replaceSync('@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}:is(button,a,input,select,[tabindex]):focus-visible{outline:2px solid var(--primary-color,#03a9f4);outline-offset:-2px}'); root.adoptedStyleSheets = [...root.adoptedStyleSheets, s]; } catch (e) { /* old browser */ }
+  const all = (q) => (q ? [...root.querySelectorAll(q)] : []), set = (e, k, v) => { if (v && !e.hasAttribute(k)) e.setAttribute(k, v); }, txt = (e) => (e ? e.textContent.replace(/\s+/g, ' ').trim() : '');
+  const foc = () => all('button,a[href],input,select,[tabindex="0"]');
+  // Name of a field or group: the label in front of it; for a switch the chosen side.
+  const before = (e) => { for (let n = e; n && n !== root; n = n.parentNode) for (let p = n.previousElementSibling; p; p = p.previousElementSibling) if (p.matches(o.label)) return txt(p.querySelector('.on') || p); return ''; };
+  const calm = window.matchMedia && matchMedia('(prefers-reduced-motion:reduce)').matches;
+  let last = null;
+  const run = () => {
+    all(o.keys).forEach((e) => { if (!e.matches('button,a')) { set(e, 'tabindex', '0'); set(e, 'role', 'button'); } });
+    all(o.toggles).forEach((e) => set(e, 'aria-pressed', String(e.classList.contains('on'))));
+    all(o.hide).forEach((e) => set(e, 'aria-hidden', 'true'));
+    all(o.alert).forEach((e) => set(e, 'role', 'alert'));
+    if (o.label) { all('input:not([type=checkbox]),select').forEach((e) => set(e, 'aria-label', before(e))); all(o.groups).forEach((e) => { set(e, 'role', 'group'); set(e, 'aria-label', before(e)); }); }
+    all('svg').forEach((e) => { const n = o.svg ? o.svg(e, txt, card) : ''; if (n) { set(e, 'role', 'img'); set(e, 'aria-label', n); } else if (!e.hasAttribute('role')) set(e, 'aria-hidden', 'true'); });
+    if (o.more) o.more(root, set, card);
+    if (calm) all('animate,animateTransform,animateMotion').forEach((e) => e.remove());
+    // The card is redrawn on updates: give the focus back to the same control.
+    if (last && !last.el.isConnected && !root.activeElement) { const n = foc()[last.i]; if (n && n.tagName === last.el.tagName) setTimeout(() => { if (n.isConnected && !root.activeElement) n.focus({ preventScroll: true }); }); else last = null; }
+  };
+  root.addEventListener('focusin', (e) => { last = { el: e.target, i: foc().indexOf(e.target) }; });
+  root.addEventListener('focusout', (e) => { const el = e.target; setTimeout(() => { if (last && last.el === el && el.isConnected) last = null; }); });
+  root.addEventListener('keydown', (e) => { const t = e.target; if ((e.key === 'Enter' || e.key === ' ') && !e.repeat && o.keys && t.matches(o.keys) && !t.matches('button,a')) { e.preventDefault(); t.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true })); } });
+  new MutationObserver(run).observe(root, { childList: true }); run();
 };
 class WeatherStationCard extends HTMLElement {
   static getStubConfig(h) { const t = Object.keys((h && h.states) || {}).filter((i) => wscKind(h, i) === 'temp'), e = t.find((i) => wscStation(h, i)) || t[0]; return e ? { variant: 'thermo', entity: e } : { variant: 'dial', entity: '' }; }
@@ -251,12 +286,12 @@ class WeatherStationCard extends HTMLElement {
     if (REVIEW.includes(c.variant) && (!c.temp || !c.rain)) throw new Error('temp and rain are required');
     if (c.variant === 'rain' && !c.stat_entity) throw new Error('stat_entity is required for the rain variant');
     this._c = c; this._stats = null; this._bins = null; this._chart = null; this._sig = null; this._last = 0; this._roseH = c.hours || 24; this._days = null; this._mode = this._mode || 'mean';
-    if (!this.shadowRoot) this.attachShadow({ mode: 'open' });
+    if (!this.shadowRoot) this.attachShadow({ mode: 'open' }); WSC_A11Y(this, { keys: 'ha-card:not(.header):not(.range) > .hd > .t', toggles: 'button[data-r], button[data-h], button[data-m]', svg: (e, t, c) => (e.classList.contains('sky') ? '' : e.classList.contains('c') ? [t(c.shadowRoot.querySelector('.hd .t')), ...[...c.shadowRoot.querySelectorAll('.k > span')].map(t)].join(', ') : [t(c.shadowRoot.querySelector('.hd .t')), t(e.querySelector('text[font-weight="500"], text[font-size="17"]')), t(c.shadowRoot.querySelector('.hd .u'))].filter((x, i, a) => x && !(i === 2 && a[1].endsWith(x))).join(' ')) });
   }
   get _t() { return WSC_I18N[WSC_LANG(this._hass)]; }
   get _loc() { return (this._hass && this._hass.locale && this._hass.locale.language) || (this._hass && this._hass.language) || 'en'; }
 
-  set hass(h) {
+  set hass(h) { WSC_SYNC(h);
     this._hass = h;
     if (!this._c) return;
     const v = this._c.variant, now = Date.now();
@@ -362,7 +397,7 @@ class WeatherStationCard extends HTMLElement {
     else if (REVIEW.includes(c.variant)) body = this._days ? (c.variant === 'days' ? this._dayTable() : this['_' + c.variant]()) : `<div class="nt">${T.loading}</div>`;
     else if (c.variant === 'chart') body = `<div class="hd"><span class="t">${esc(name)}</span><span class="u">${unit}</span></div>${this._chartBody(unit)}`;
     else {
-      const v = st ? parseFloat(st.state) : NaN, dec = clamp(Math.round(num(c.decimals, 1)), 0, 6), val = isNaN(v) ? '–' : v.toLocaleString(this._loc, { minimumFractionDigits: dec, maximumFractionDigits: dec });
+      const v = st ? parseFloat(st.state) : NaN, dec = clamp(Math.round(num(c.decimals, /^in/i.test(unit) ? 2 : 1)), 0, 6), val = isNaN(v) ? '–' : v.toLocaleString(WSC_F.n, { minimumFractionDigits: dec, maximumFractionDigits: dec });
       const showU = unit && !['compass', 'rose'].includes(c.variant);
       body = `<div class="hd"><span class="t">${esc(name)}</span>${showU ? `<span class="u">${unit}</span>` : ''}</div><div class="g">${this['_' + c.variant](v, val, unit)}</div>${this._table(v, unit, dec)}`;
     }
@@ -413,19 +448,19 @@ class WeatherStationCard extends HTMLElement {
   _hdrUpd() {
     const r = this.shadowRoot, h = this._hass, c = this._c, T = this._t, loc = this._loc; if (!r || !h) return;
     const set = (id, t) => { const e = r.getElementById(id); if (e && e.textContent !== t) e.textContent = t; };
-    set('h-time', new Date().toLocaleTimeString(loc, { hour: '2-digit', minute: '2-digit' }) + T.clock);
+    set('h-time', new Date().toLocaleTimeString(loc, { hour: '2-digit', minute: '2-digit', ...WSC_F.t }) + T.clock);
     if (!this._ids) { const pre = c.prefix || (c.entity.split('_')[0] + '_'); this._ids = Object.keys(h.states).filter((k) => k.startsWith(pre)); }
     let nw = 0; this._ids.forEach((k) => { const s = h.states[k]; if (s) { const t = new Date(s.last_reported || s.last_updated).getTime(); if (t > nw) nw = t; } });
     const sec = Math.max(0, Math.round((Date.now() - nw) / 1000)), live = nw > 0 && sec < 300;
     set('h-upd', !nw ? '' : sec < 10 ? T.now : sec < 90 ? T.secs(sec) : T.mins(live, Math.round(sec / 60)));
     const dot = r.getElementById('h-dot'); if (dot) dot.className = 'dot' + (live ? '' : ' off');
-    const n = (e, d) => { const s = e && h.states[e]; const v = s ? Number(s.state) : NaN; return isNaN(v) ? null : v.toLocaleString(loc, { minimumFractionDigits: d, maximumFractionDigits: d }); };
+    const n = (e, d) => { const s = e && h.states[e]; const v = s ? Number(s.state) : NaN; return isNaN(v) ? null : v.toLocaleString(WSC_F.n, { minimumFractionDigits: d, maximumFractionDigits: d }); };
     const t = n(c.entity, 1); set('h-t', t == null ? '–' : t + '°');
     const parts = [], fe = n(c.feels, 1), hu = n(c.humidity, 0);
     if (fe != null) parts.push(T.feels(fe)); if (hu != null) parts.push(T.hum(hu)); set('h-f', parts.join(' · '));
-    const ch = [], w = n(c.wind, 1), rt = n(c.rain_today, 1), p = n(c.pressure, 0);
-    if (w != null) { const wd = c.wind_dir && h.states[c.wind_dir] ? Number(h.states[c.wind_dir].state) : NaN; ch.push(T.wind(w, isNaN(wd) ? '' : T.dirs[Math.round(wd / 22.5) % 16])); }
-    if (rt != null) ch.push(T.rain(rt)); if (p != null) ch.push(T.press(p));
+    const ch = [], w = n(c.wind, 1), ru = unitOf(h, c.rain_today, 'mm'), pu = unitOf(h, c.pressure, 'hPa'), rt = n(c.rain_today, /^in/i.test(ru) ? 2 : 1), p = n(c.pressure, /inHg|psi/i.test(pu) ? 2 : /kPa/i.test(pu) ? 1 : 0);
+    if (w != null) { const wd = c.wind_dir && h.states[c.wind_dir] ? Number(h.states[c.wind_dir].state) : NaN; ch.push(T.wind(w, isNaN(wd) ? '' : T.dirs[Math.round(wd / 22.5) % 16], esc(unitOf(h, c.wind, 'km/h')))); }
+    if (rt != null) ch.push(T.rain(rt, esc(ru))); if (p != null) ch.push(T.press(p, esc(pu)));
     const pl = this._pond().label; if (pl) ch.push(pl);
     const cc = r.getElementById('h-ch'); if (cc) { const html = ch.map((x) => `<span>${x}</span>`).join(''); if (cc.innerHTML !== html) cc.innerHTML = html; }
   }
@@ -474,7 +509,7 @@ class WeatherStationCard extends HTMLElement {
     const c = this._c, T = this._t, loc = this._loc;
     if (c.variant === 'compass' || c.variant === 'rose') return '';
     const rain = c.variant === 'rain', cols = rain ? ['dmax', 'sum'] : (Array.isArray(c.stats) ? c.stats.filter((k) => ['max', 'min', 'mean'].includes(k)) : ['max', 'min']);
-    const n = (x) => (x == null || x === '' || isNaN(x) ? '–' : Number(x).toLocaleString(loc, { minimumFractionDigits: dec, maximumFractionDigits: dec }));
+    const n = (x) => (x == null || x === '' || isNaN(x) ? '–' : Number(x).toLocaleString(WSC_F.n, { minimumFractionDigits: dec, maximumFractionDigits: dec }));
     let rows;
     if (rain) {
       const s = this._stats, t = isNaN(v) ? 0 : v;
@@ -618,7 +653,7 @@ class WeatherStationCard extends HTMLElement {
     let s = '';
     for (let v = lo; v <= hi + step / 2; v += step) s += `<line x1="${X0}" y1="${f(Y(v))}" x2="${X1}" y2="${f(Y(v))}" stroke="var(--wg)" stroke-width="1"/><text x="${X0 - 8}" y="${f(Y(v) + 3.5)}" text-anchor="end" font-size="${small ? 11.5 : 10.5}" fill="var(--w2)">${v.toFixed(sd)}</text>`;
     s += `<line x1="${X0}" y1="${Y1}" x2="${X1}" y2="${Y1}" stroke="var(--w2)" stroke-width="1" opacity=".6"/>`;
-    const fmt = { day: (d) => String(d.getHours()).padStart(2, '0'), week: (d) => d.toLocaleDateString(loc, { weekday: 'short', day: 'numeric' }), month: (d) => d.toLocaleDateString(loc, { day: 'numeric', month: 'numeric' }), year: (d) => d.toLocaleDateString(loc, { month: 'short' }), all: (d) => (d.getMonth() ? d.toLocaleDateString(loc, { month: 'short' }) : String(d.getFullYear())) }[ch.rk];
+    const fmt = { day: (d) => (/[ap]\.?m/i.test(d.toLocaleTimeString(loc, { hour: 'numeric', ...WSC_F.t })) ? d.toLocaleTimeString(loc, { hour: 'numeric', ...WSC_F.t }).replace(/\s/g, '') : String(d.getHours()).padStart(2, '0')), week: (d) => d.toLocaleDateString(loc, { weekday: 'short', day: 'numeric' }), month: (d) => d.toLocaleDateString(loc, { day: 'numeric', month: 'numeric' }), year: (d) => d.toLocaleDateString(loc, { month: 'short' }), all: (d) => (d.getMonth() ? d.toLocaleDateString(loc, { month: 'short' }) : String(d.getFullYear())) }[ch.rk];
     const ticks = [], d = new Date(ch.t0);
     if (ch.rk === 'day') { d.setMinutes(0, 0, 0); d.setHours(d.getHours() + 1); for (; d.getTime() <= ch.t1; d.setHours(d.getHours() + 2)) ticks.push(new Date(d)); }
     else if (ch.rk === 'all') { const mon = Math.max(1, Math.ceil((ch.t1 - ch.t0) / 2628e6 / 12)), q = [1, 2, 3, 6, 12].find((n) => n >= mon) || 12; d.setDate(1); d.setHours(0, 0, 0, 0); do d.setMonth(d.getMonth() + 1); while (d.getMonth() % q); for (; d.getTime() <= ch.t1; d.setMonth(d.getMonth() + q)) ticks.push(new Date(d)); }
@@ -639,12 +674,12 @@ class WeatherStationCard extends HTMLElement {
       else s += `<path d="${line(r, st, ch.step)}" fill="none" stroke="${col}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
     });
     const agg = (r, st) => { const a = r.map((x) => x[st]), sum = a.reduce((p, q) => p + q, 0); return st === 'min' ? Math.min(...a) : st === 'max' ? Math.max(...a) : st === 'change' ? sum : sum / a.length; };
-    const pills = rows.map((r, i) => `<span><i style="background:${series[i].color}"></i>${esc(series[i].label)}${dots || !r.length ? '' : ` <b>${agg(r, series[i].stat).toLocaleString(loc, { minimumFractionDigits: dec, maximumFractionDigits: dec })} ${unit}</b>`}</span>`).join('');
-    const pp = !ch.q ? '' : prev.length ? `<span><i class="p" style="background:var(--w2)"></i>${T.prev} <b>${agg(prev, series[pi].stat).toLocaleString(loc, { minimumFractionDigits: dec, maximumFractionDigits: dec })} ${unit}</b></span>` : `<span>${T.nocmp}</span>`;
+    const pills = rows.map((r, i) => `<span><i style="background:${series[i].color}"></i>${esc(series[i].label)}${dots || !r.length ? '' : ` <b>${agg(r, series[i].stat).toLocaleString(WSC_F.n, { minimumFractionDigits: dec, maximumFractionDigits: dec })} ${unit}</b>`}</span>`).join('');
+    const pp = !ch.q ? '' : prev.length ? `<span><i class="p" style="background:var(--w2)"></i>${T.prev} <b>${agg(prev, series[pi].stat).toLocaleString(WSC_F.n, { minimumFractionDigits: dec, maximumFractionDigits: dec })} ${unit}</b></span>` : `<span>${T.nocmp}</span>`;
     return `<div class="k">${pills}${pp}${gaps ? `<span>${T.gap}</span>` : ''}</div><svg class="c" viewBox="0 0 ${W} ${H}">${s}</svg>`;
   }
 
-  _num(x, dec = 1) { return x == null || isNaN(x) ? '–' : Number(x).toLocaleString(this._loc, { minimumFractionDigits: dec, maximumFractionDigits: dec }).replace('-', '−'); }
+  _num(x, dec = 1) { return x == null || isNaN(x) ? '–' : Number(x).toLocaleString(WSC_F.n, { minimumFractionDigits: dec, maximumFractionDigits: dec }).replace('-', '−'); }
   _date(t, o) { return new Date(t).toLocaleDateString(this._loc, o || { day: 'numeric', month: 'long', year: 'numeric' }); }
   _years() { return [...new Set(this._days.map((d) => d.y))]; }
 
@@ -682,7 +717,7 @@ class WeatherStationCard extends HTMLElement {
   }
 
   _dayTable() {
-    const T = this._t.day, D = this._days, Y = this._years().reverse(), U = wscUnits(this._hass, this._c), C = U.C;
+    const T0 = this._t.day, D = this._days, Y = this._years().reverse(), U = wscUnits(this._hass, this._c), T = Object.fromEntries(Object.entries(T0).map(([k, v]) => [k, /x$/.test(k) ? v.replace(/(\d+) °C/, (a, x) => (/F/.test(U.t) ? `${Math.round(x * 1.8 + 32)} °F` : a)).replace('1 mm', /^in/i.test(U.r) ? `${(0.04).toLocaleString(WSC_F.n)} in` : '1 mm') : v])), C = U.C;
     const cnt = (fn) => (a) => this._num(a.filter(fn).length, 0);
     const L = [['ice', cnt((d) => d.max != null && C(d.max) < 0)], ['frost', cnt((d) => d.min != null && C(d.min) < 0)], ['summer', cnt((d) => C(d.max) >= 25)], ['hot', cnt((d) => C(d.max) >= 30)], ['trop', cnt((d) => C(d.min) >= 20)], ['rain', cnt((d) => U.MM(d.rain) >= 1)],
       ['sum', (a) => this._num(a.reduce((p, d) => p + (d.rain || 0), 0), U.rd - 1) + ' ' + U.r], ['avg', (a) => { const v = a.filter((d) => d.mean != null); return this._num(v.reduce((p, d) => p + d.mean, 0) / v.length) + ' ' + U.t; }]];
@@ -701,18 +736,18 @@ const ZF_I18N = {
   en: {
     txt: { A: 'Settled fine', B: 'Fine weather', C: 'Becoming fine', D: 'Fine, becoming less settled', E: 'Fine, possible showers', F: 'Fairly fine, improving', G: 'Fairly fine, possible showers early', H: 'Fairly fine, showery later', I: 'Showery early, improving', J: 'Changeable, mending', K: 'Fairly fine, showers likely', L: 'Rather unsettled, clearing later', M: 'Unsettled, probably improving', N: 'Showery, bright intervals', O: 'Showery, becoming less settled', P: 'Changeable, some rain', Q: 'Unsettled, short fine intervals', R: 'Unsettled, rain later', S: 'Unsettled, rain at times', T: 'Very unsettled, finer at times', U: 'Rain at times, worse later', V: 'Rain at times, becoming very unsettled', W: 'Rain at frequent intervals', X: 'Very unsettled, rain', Y: 'Stormy, possibly improving', Z: 'Stormy, much rain' },
     nopress: 'No pressure data', pressure: 'Pressure', calc: 'Trend is being calculated', up: '↗ rising', down: '↘ falling', flat: '→ steady', in3: 'in 3 h',
-    raining: (v) => `It is raining (${v} mm/h)`, fastfall: 'Pressure is falling very fast: storm possible', gusts: (v) => `Stormy gusts up to ${v} km/h`,
+    raining: (v, u) => `It is raining (${v} ${u})`, fastfall: 'Pressure is falling very fast: storm possible', gusts: (v, u) => `Stormy gusts up to ${v} ${u}`,
     frost: 'Frost possible tonight', groundfrost: 'Ground frost possible tonight', fog: 'Fog or dew likely',
-    yday: (v, w) => `${v} °C ${w ? 'warmer' : 'colder'} than yesterday at this time`, t3: (w, v) => `Temperature ${w ? 'rising' : 'falling'} (${v} °C in 3 h)`, today: (v) => `${v} mm of rain so far today`,
+    yday: (v, w, u) => `${v} ${u} ${w ? 'warmer' : 'colder'} than yesterday at this time`, t3: (w, v, u) => `Temperature ${w ? 'rising' : 'falling'} (${v} ${u} in 3 h)`, today: (v, u) => `${v} ${u} of rain so far today`,
     title: 'Local forecast from the station · next 12 hours', multi: 'Multi-day forecast from the weather service',
     note: 'The local forecast follows the Zambretti rule: station pressure and its change over three hours. It is a rough tendency for the next half day, not a multi-day forecast.',
   },
   de: {
     txt: { A: 'Beständig schön', B: 'Schönes Wetter', C: 'Es wird schön', D: 'Schön, wird wechselhafter', E: 'Schön, Schauer möglich', F: 'Recht schön, Besserung', G: 'Recht schön, anfangs Schauer möglich', H: 'Recht schön, später Schauer', I: 'Anfangs Schauer, dann besser', J: 'Wechselhaft, Besserung', K: 'Recht schön, Schauer wahrscheinlich', L: 'Eher unbeständig, später Aufklaren', M: 'Unbeständig, wahrscheinlich Besserung', N: 'Schauer mit hellen Abschnitten', O: 'Schauer, wird unbeständiger', P: 'Wechselhaft, etwas Regen', Q: 'Unbeständig, kurze schöne Abschnitte', R: 'Unbeständig, später Regen', S: 'Unbeständig, zeitweise Regen', T: 'Sehr unbeständig, zeitweise freundlicher', U: 'Zeitweise Regen, später schlechter', V: 'Zeitweise Regen, wird sehr unbeständig', W: 'Häufig Regen', X: 'Sehr unbeständig, Regen', Y: 'Stürmisch, vielleicht Besserung', Z: 'Stürmisch, viel Regen' },
     nopress: 'Keine Druckdaten', pressure: 'Luftdruck', calc: 'Tendenz wird noch berechnet', up: '↗ steigt', down: '↘ fällt', flat: '→ gleichbleibend', in3: 'in 3 h',
-    raining: (v) => `Es regnet gerade (${v} mm/h)`, fastfall: 'Der Luftdruck fällt sehr schnell: Sturm möglich', gusts: (v) => `Stürmische Böen bis ${v} km/h`,
+    raining: (v, u) => `Es regnet gerade (${v} ${u})`, fastfall: 'Der Luftdruck fällt sehr schnell: Sturm möglich', gusts: (v, u) => `Stürmische Böen bis ${v} ${u}`,
     frost: 'Frost in der Nacht möglich', groundfrost: 'Bodenfrost in der Nacht möglich', fog: 'Nebel oder Tau wahrscheinlich',
-    yday: (v, w) => `${v} °C ${w ? 'wärmer' : 'kälter'} als gestern um diese Zeit`, t3: (w, v) => `Temperatur ${w ? 'steigt' : 'fällt'} (${v} °C in 3 h)`, today: (v) => `Heute bisher ${v} mm Regen`,
+    yday: (v, w, u) => `${v} ${u} ${w ? 'wärmer' : 'kälter'} als gestern um diese Zeit`, t3: (w, v, u) => `Temperatur ${w ? 'steigt' : 'fällt'} (${v} ${u} in 3 h)`, today: (v, u) => `Heute bisher ${v} ${u} Regen`,
     title: 'Eigene Prognose aus der Station · nächste 12 Stunden', multi: 'Mehrtagesvorhersage vom Wetterdienst',
     note: 'Die eigene Prognose folgt der Zambretti-Regel: Luftdruck an der Station und seine Änderung in drei Stunden. Sie ist eine grobe Tendenz für den halben Tag, keine Mehrtagesvorhersage.',
   },
@@ -736,13 +771,13 @@ class ZambrettiForecastCard extends HTMLElement {
   setConfig(c) {
     if (!c || !c.pressure) throw new Error('pressure is required');
     this._c = c; this._sig = null;
-    if (!this.shadowRoot) this.attachShadow({ mode: 'open' });
+    if (!this.shadowRoot) this.attachShadow({ mode: 'open' }); WSC_A11Y(this, { keys: 'ha-card.cl > .row', hide: '.ic, .h > span:first-child' });
   }
   getCardSize() { return this._c.compact ? 2 : 6; }
   getGridOptions() { return { columns: 'full', rows: 'auto' }; }
   disconnectedCallback() { if (this._unsub) { this._unsub(); this._unsub = null; } this._subbed = false; }
 
-  set hass(h) {
+  set hass(h) { WSC_SYNC(h);
     this._hass = h;
     const c = this._c;
     if (c.weather && !c.compact && !this._subbed && h.connection && h.connection.subscribeMessage) {
@@ -769,32 +804,35 @@ class ZambrettiForecastCard extends HTMLElement {
     const h = this._hass, c = this._c; if (!h) return;
     const T = ZF_I18N[WSC_LANG(h)], loc = (h.locale && h.locale.language) || h.language || 'en';
     const num = (k) => { const s = c[k] && h.states[c[k]]; const v = s ? Number(s.state) : NaN; return isNaN(v) ? null : v; };
-    const nf = (v, d) => (v == null ? '–' : v.toLocaleString(loc, { minimumFractionDigits: d, maximumFractionDigits: d }));
+    const nf = (v, d) => (v == null ? '–' : v.toLocaleString(WSC_F.n, { minimumFractionDigits: d, maximumFractionDigits: d }));
     const ago = (id, hrs) => { const rows = this._st && this._st[id]; if (!rows || !rows.length) return null; const t = Date.now() - hrs * 3600e3; let best = null, bd = 1e15; rows.forEach((r) => { const s = typeof r.start === 'number' ? r.start : new Date(r.start).getTime(), d = Math.abs(s - t); if (d < bd && r.mean != null) { bd = d; best = r.mean; } }); return bd < 45 * 60e3 ? best : null; };
     const p = num('pressure'), t = num('temp'), dew = num('dewpoint'), wind = num('wind'), gust = num('gust'), rr = num('rain_rate'), rd = num('rain_today');
     const p3 = ago(c.pressure, 3), t24 = c.temp ? ago(c.temp, 24) : null, t3 = c.temp ? ago(c.temp, 3) : null;
-    const dp = p != null && p3 != null ? p - p3 : null;
+    // Thresholds are defined in hPa, °C and km/h; values are shown in the unit of the sensor.
+    const U = { p: unitOf(h, c.pressure, 'hPa'), t: unitOf(h, c.temp, '°C'), g: unitOf(h, c.gust, 'km/h'), rr: unitOf(h, c.rain_rate, 'mm/h'), rd: unitOf(h, c.rain_today, 'mm') };
+    const hpa = { inHg: 33.8639, mmHg: 1.33322, kPa: 10, psi: 68.9476, Pa: 0.01 }[U.p] || 1, pd = /inHg|psi|kPa/.test(U.p) ? 2 : 1, F = /F/.test(U.t), C = (v) => (v == null || !F ? v : (v - 32) / 1.8), K = F ? 1.8 : 1;
+    const dp = p != null && p3 != null ? (p - p3) * hpa : null;
     const trend = dp == null ? 0 : dp > 1.6 ? 1 : dp < -1.6 ? -1 : 0;
     const SEQ = { '-1': 'ABDHORUVX', 0: 'ABEKNPSWXZ', 1: 'ABCFGIJLMQTYZ' };
     let letter = null;
-    if (p != null) { const z = trend < 0 ? 127 - 0.12 * p : trend > 0 ? 185 - 0.16 * p : 144 - 0.13 * p, base = trend < 0 ? 1 : trend > 0 ? 20 : 10, seq = SEQ[trend]; letter = seq[Math.max(0, Math.min(seq.length - 1, Math.round(z) - base))]; }
+    if (p != null) { const P = p * hpa, z = trend < 0 ? 127 - 0.12 * P : trend > 0 ? 185 - 0.16 * P : 144 - 0.13 * P, base = trend < 0 ? 1 : trend > 0 ? 20 : 10, seq = SEQ[trend]; letter = seq[Math.max(0, Math.min(seq.length - 1, Math.round(z) - base))]; }
     const night = h.states['sun.sun'] && h.states['sun.sun'].state === 'below_horizon';
     const cls = !letter ? 'na' : 'ABC'.includes(letter) ? 'sun' : 'DEFG'.includes(letter) ? 'part' : 'HIJKNO'.includes(letter) ? 'shower' : 'LMPQ'.includes(letter) ? 'cloud' : 'XYZ'.includes(letter) ? 'storm' : 'rain';
     const ICON = { sun: night ? '🌙' : '☀️', part: night ? '☁️' : '🌤️', shower: '🌦️', cloud: '☁️', rain: '🌧️', storm: '⛈️', na: '❔' };
     const icon = rr != null && rr > 0 ? '🌧️' : ICON[cls];
-    const tend = dp == null ? T.calc : `${trend > 0 ? T.up : trend < 0 ? T.down : T.flat} (${dp > 0 ? '+' : ''}${nf(dp, 1)} hPa ${T.in3})`;
+    const tend = dp == null ? T.calc : `${trend > 0 ? T.up : trend < 0 ? T.down : T.flat} (${dp > 0 ? '+' : ''}${nf(dp / hpa, pd)} ${U.p} ${T.in3})`;
     const hints = [];
-    if (rr != null && rr > 0) hints.push(['🌧️', T.raining(nf(rr, 1))]);
+    if (rr != null && rr > 0) hints.push(['🌧️', T.raining(nf(rr, /^in/i.test(U.rr) ? 2 : 1), U.rr)]);
     if (dp != null && dp <= -6) hints.push(['⚠️', T.fastfall]);
-    if (gust != null && gust >= 50) hints.push(['💨', T.gusts(nf(gust, 0))]);
+    if (gust != null && gust * (SPEED[U.g] || 1) >= 50) hints.push(['💨', T.gusts(nf(gust, 0), U.g)]);
     if (t != null && dew != null) {
-      if (dew <= 0 && t <= 4) hints.push(['❄️', T.frost]);
-      else if (dew <= 2 && t <= 6) hints.push(['❄️', T.groundfrost]);
-      if (t - dew < 1.5 && (wind == null || wind < 6)) hints.push(['🌫️', T.fog]);
+      if (C(dew) <= 0 && C(t) <= 4) hints.push(['❄️', T.frost]);
+      else if (C(dew) <= 2 && C(t) <= 6) hints.push(['❄️', T.groundfrost]);
+      if (t - dew < 1.5 * K && (wind == null || wind * (SPEED[unitOf(h, c.wind, 'km/h')] || 1) < 6)) hints.push(['🌫️', T.fog]);
     }
-    if (t != null && t24 != null && Math.abs(t - t24) >= 1) hints.push([t > t24 ? '🔺' : '🔻', T.yday(nf(Math.abs(t - t24), 1), t > t24)]);
-    if (t != null && t3 != null && Math.abs(t - t3) >= 2) hints.push(['🌡️', T.t3(t > t3, (t > t3 ? '+' : '') + nf(t - t3, 1))]);
-    if (rd != null && rd > 0) hints.push(['☔', T.today(nf(rd, 1))]);
+    if (t != null && t24 != null && Math.abs(t - t24) >= K) hints.push([t > t24 ? '🔺' : '🔻', T.yday(nf(Math.abs(t - t24), 1), t > t24, U.t)]);
+    if (t != null && t3 != null && Math.abs(t - t3) >= 2 * K) hints.push(['🌡️', T.t3(t > t3, (t > t3 ? '+' : '') + nf(t - t3, 1), U.t)]);
+    if (rd != null && rd > 0) hints.push(['☔', T.today(nf(rd, /^in/i.test(U.rd) ? 2 : 1), U.rd)]);
     const css = `ha-card{display:block;padding:14px;overflow:hidden}
 .row{display:flex;align-items:center;gap:12px}
 .ic{font-size:44px;line-height:1}
@@ -807,10 +845,10 @@ class ZambrettiForecastCard extends HTMLElement {
 .fc{display:grid;grid-template-columns:repeat(auto-fit,minmax(52px,1fr));gap:6px}
 .d{text-align:center;border:1px solid var(--divider-color,#ddd);border-radius:10px;padding:7px 2px}
 .d b{display:block;font-size:12px;font-weight:600}.d i{display:block;font-style:normal;font-size:22px;line-height:1.3}
-.d u{display:block;text-decoration:none;font-size:13px}.d s{text-decoration:none;color:var(--secondary-text-color,#666)}.d em{display:block;font-style:normal;font-size:11px;color:#3d8bd9;min-height:14px}
+.d u{display:block;text-decoration:none;font-size:13px}.d s{text-decoration:none;color:var(--secondary-text-color,#666)}.d em{display:block;font-style:normal;font-size:11px;color:#3d8bd9;color:color-mix(in srgb,#3d8bd9 50%,var(--primary-text-color,#212121));min-height:14px}
 .nt{font-size:11.5px;color:var(--secondary-text-color,#666);margin-top:10px}
 .cl{cursor:pointer}`;
-    const head = `<div class="row"><div class="ic">${icon}</div><div><div class="tx">${esc(letter ? T.txt[letter] : T.nopress)}</div><div class="sb">${c.compact ? '' : T.pressure + ' ' + nf(p, 1) + ' hPa · '}${esc(tend)}</div></div>${t != null ? `<div class="tp">${nf(t, 1)} °C</div>` : ''}</div>`;
+    const head = `<div class="row"><div class="ic">${icon}</div><div><div class="tx">${esc(letter ? T.txt[letter] : T.nopress)}</div><div class="sb">${c.compact ? '' : T.pressure + ' ' + nf(p, pd) + ' ' + esc(U.p) + ' · '}${esc(tend)}</div></div>${t != null ? `<div class="tp">${nf(t, 1)} ${esc(U.t)}</div>` : ''}</div>`;
     if (c.compact) {
       const one = hints.slice(0, 2).map((x) => `${x[0]} ${esc(x[1])}`).join(' · ');
       this.shadowRoot.innerHTML = `<style>${css}</style><ha-card class="${c.navigation_path ? 'cl' : ''}">${head}${one ? `<div class="sb" style="margin-top:8px">${one}</div>` : ''}</ha-card>`;
@@ -818,7 +856,7 @@ class ZambrettiForecastCard extends HTMLElement {
       return;
     }
     const CI = { 'clear-night': '🌙', cloudy: '☁️', fog: '🌫️', hail: '🌨️', lightning: '🌩️', 'lightning-rainy': '⛈️', partlycloudy: '⛅', pouring: '🌧️', rainy: '🌦️', snowy: '❄️', 'snowy-rainy': '🌨️', sunny: '☀️', windy: '💨', 'windy-variant': '💨', exceptional: '⚠️' };
-    const days = (this._fc || []).slice(0, 6).map((d) => `<div class="d"><b>${new Date(d.datetime).toLocaleDateString(loc, { weekday: 'short' })}</b><i>${CI[d.condition] || '❔'}</i><u>${d.temperature != null ? Math.round(d.temperature) + '°' : '–'} <s>${d.templow != null ? Math.round(d.templow) + '°' : ''}</s></u><em>${d.precipitation ? nf(d.precipitation, 1) + ' mm' : ''}</em></div>`).join('');
+    const days = (this._fc || []).slice(0, 6).map((d) => `<div class="d"><b>${new Date(d.datetime).toLocaleDateString(loc, { weekday: 'short' })}</b><i role="img" aria-label="${esc((h.localize && h.localize('component.weather.entity_component._.state.' + d.condition)) || d.condition)}">${CI[d.condition] || '❔'}</i><u>${d.temperature != null ? Math.round(d.temperature) + '°' : '–'} <s>${d.templow != null ? Math.round(d.templow) + '°' : ''}</s></u><em>${d.precipitation ? nf(d.precipitation, 1) + ' ' + esc((h.states[c.weather] && h.states[c.weather].attributes.precipitation_unit) || 'mm') : ''}</em></div>`).join('');
     this.shadowRoot.innerHTML = `<style>${css}</style><ha-card><div class="cp" style="margin-top:0">${esc(c.title || T.title)}</div>${head}<div class="hs">${hints.map((x) => `<div class="h"><span>${x[0]}</span><span>${esc(x[1])}</span></div>`).join('')}</div>${days ? `<div class="cp">${T.multi}</div><div class="fc">${days}</div>` : ''}${c.show_note === false ? '' : `<div class="nt">${T.note}</div>`}</ha-card>`;
   }
 }
