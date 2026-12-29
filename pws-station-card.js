@@ -2,7 +2,7 @@
    Variants: header, range, dial, thermo, rain, compass, rose, chart, heat, records, days, thisday
    Also defines zambretti-forecast-card: a short-term forecast from local pressure and its 3-hour trend.
    MIT License – see LICENSE */
-const WSC_VERSION = '1.3.0';
+const WSC_VERSION = '1.4.0';
 const pol = (cx, cy, r, deg) => { const a = deg * Math.PI / 180; return [cx + r * Math.cos(a), cy + r * Math.sin(a)]; };
 const f = (n) => Number(n).toFixed(2);
 const arc = (cx, cy, r, a0, a1) => { const [x0, y0] = pol(cx, cy, r, a0), [x1, y1] = pol(cx, cy, r, a1); return `M${f(x0)},${f(y0)}A${r},${r} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${f(x1)},${f(y1)}`; };
@@ -176,8 +176,75 @@ ha-card.heat,ha-card.records,ha-card.days,ha-card.thisday{cursor:default;contain
 @container (max-width:640px){.hm{gap:2px;font-size:11px}.hm>span{min-height:34px;border-radius:4px}.hm .n{display:inline}.hm .w{display:none}.hm>.yh{padding-right:3px}.hm>.mh{font-size:10px}.hm>.ys{margin-left:2px}}
 `;
 
+// Labels of the visual editor follow the language of the Home Assistant user.
+const WSC_UI = (o) => { const el = document.querySelector('home-assistant'); return o[WSC_LANG(el && el.hass)]; };
+const WSC_FORM = {
+  en: {
+    variant: 'Variant', v: { header: 'Header', range: 'Time range switch', dial: 'Dial', thermo: 'Thermometer', rain: 'Rain gauge', compass: 'Wind compass', rose: 'Wind rose', chart: 'History chart', heat: 'Months at a glance', records: 'Records', days: 'Notable days per year', thisday: 'On this day' },
+    entity: 'Sensor', entity_: 'Header: the outdoor temperature. Compass and wind rose: the wind direction', name: 'Name', unit: 'Unit', decimals: 'Decimals', min: 'Minimum', max: 'Maximum', stats: 'Statistics below', stat: { max: 'Max', min: 'Min', mean: 'Mean' }, stat_entity: 'Total rain', stat_entity_: 'Ever-increasing sensor for monthly and yearly sums',
+    speed_entity: 'Wind speed', mode: 'Mode', m: { line: 'Lines (chart)', bar: 'Bars with sums (chart)', dots: 'Dots (chart)', speed: 'Average speed per direction (wind rose)' }, calm: 'Calm below', ymin: 'Axis from', ymax: 'Axis to', theme: 'Colours', t: { dark: 'Always dark', light: 'Always light' },
+    since_entity: 'Beginning of the records', since_entity_: 'Sensor whose first value marks the start of “All”, e.g. the outdoor temperature', temp: 'Outdoor temperature', rain: 'Total rain', rain_: 'Ever-increasing sensor', gust: 'Wind gust',
+    title: 'Title', location: 'Subtitle', feels: 'Feels like', humidity: 'Humidity', wind: 'Wind speed', wind_dir: 'Wind direction', rain_today: 'Rain today', rain_rate: 'Rain rate', pressure: 'Air pressure', prefix: 'Entity ID prefix', prefix_: 'Used for the live indicator, e.g. sensor.station_', links: 'Tabs', label: 'Label', path: 'Path',
+    dewpoint: 'Dew point', weather: 'Multi-day forecast', compact: 'Compact', navigation_path: 'Open on tap (compact)', show_note: 'Show the explanation', months: 'Months at a glance', chart: 'History', dial: 'Dial', today: 'Rain today',
+  },
+  de: {
+    variant: 'Variante', v: { header: 'Kopfbereich', range: 'Zeitraum-Umschalter', dial: 'Rundinstrument', thermo: 'Thermometer', rain: 'Regenmesser', compass: 'Windkompass', rose: 'Windrose', chart: 'Verlaufsdiagramm', heat: 'Monate auf einen Blick', records: 'Rekorde', days: 'Besondere Tage je Jahr', thisday: 'Heute vor Jahren' },
+    entity: 'Sensor', entity_: 'Kopfbereich: Außentemperatur. Kompass und Windrose: Windrichtung', name: 'Name', unit: 'Einheit', decimals: 'Nachkommastellen', min: 'Minimum', max: 'Maximum', stats: 'Statistik darunter', stat: { max: 'Max', min: 'Min', mean: 'Mittel' }, stat_entity: 'Regen gesamt', stat_entity_: 'Fortlaufend steigender Sensor für Monats- und Jahressummen',
+    speed_entity: 'Windgeschwindigkeit', mode: 'Darstellung', m: { line: 'Linien (Diagramm)', bar: 'Balken mit Summen (Diagramm)', dots: 'Punkte (Diagramm)', speed: 'Mittlere Geschwindigkeit je Richtung (Windrose)' }, calm: 'Windstill unter', ymin: 'Achse von', ymax: 'Achse bis', theme: 'Farben', t: { dark: 'Immer dunkel', light: 'Immer hell' },
+    since_entity: 'Beginn der Aufzeichnung', since_entity_: 'Sensor, dessen erster Wert den Anfang von „Alles“ bestimmt, z. B. die Außentemperatur', temp: 'Außentemperatur', rain: 'Regen gesamt', rain_: 'Fortlaufend steigender Sensor', gust: 'Windböe',
+    title: 'Titel', location: 'Untertitel', feels: 'Gefühlte Temperatur', humidity: 'Luftfeuchte', wind: 'Windgeschwindigkeit', wind_dir: 'Windrichtung', rain_today: 'Regen heute', rain_rate: 'Regenrate', pressure: 'Luftdruck', prefix: 'Anfang der Entitäts-ID', prefix_: 'Für die Live-Anzeige, z. B. sensor.station_', links: 'Reiter', label: 'Beschriftung', path: 'Pfad',
+    dewpoint: 'Taupunkt', weather: 'Mehrtagesvorhersage', compact: 'Kompakt', navigation_path: 'Beim Antippen öffnen (kompakt)', show_note: 'Erklärung anzeigen', months: 'Monate auf einen Blick', chart: 'Verlauf', dial: 'Rundinstrument', today: 'Regen heute',
+  },
+};
+// Sensors of a weather station: entities on the same device as a wind sensor.
+const wscKind = (h, id) => {
+  const s = h && h.states && h.states[id]; if (!s || !id.startsWith('sensor.')) return '';
+  const a = s.attributes || {}, dc = a.device_class || '', u = a.unit_of_measurement || '', n = id + ' ' + (a.friendly_name || ''), total = /^total/.test(a.state_class || '');
+  if (dc === 'wind_direction' || (u === '°' && /wind|direction|richtung/i.test(n))) return 'dir';
+  if (dc === 'wind_speed' || dc === 'speed') return /gust|b(ö|oe|o)e/i.test(n) ? 'gust' : /wind/i.test(n) || dc === 'wind_speed' ? 'wind' : '';
+  if (dc === 'temperature') return /indoor|innen|inside|dew|taupunkt|chill|feel|gef(ü|ue|u)hl|batter/i.test(n) ? 'temp2' : 'temp';
+  if (dc === 'precipitation') return /total|gesamt/i.test(n) && total ? 'total' : /daily|today|heute|tag/i.test(n) ? 'daily' : total ? 'rain' : '';
+  if (/pressure$/.test(dc)) return /absolut/i.test(n) ? 'press2' : 'press';
+  if (/uv/i.test(u) || /uv.?index/i.test(n)) return 'uv';
+  return '';
+};
+const wscStation = (h, id) => {
+  const dev = h && h.entities && h.entities[id] && h.entities[id].device_id, o = {}; if (!dev) return null;
+  Object.keys(h.entities).forEach((k) => { if (h.entities[k].device_id !== dev) return; const t = wscKind(h, k); if (t && !o[t]) o[t] = k; });
+  return o.wind || o.gust || o.dir ? o : null;
+};
+const wscSuggest = (h, id) => {
+  const k = wscKind(h, id), S = k && wscStation(h, id); if (!S) return null;
+  const T = WSC_FORM[WSC_LANG(h)], type = 'custom:pws-station-card', F = /F/.test(unitOf(h, id, '')), chart = { label: T.v.chart, config: { type, variant: 'chart', entity: id } }, all = { temp: S.temp, rain: S.total, ...(S.gust ? { gust: S.gust } : {}) }, review = S.temp && S.total ? ['heat', 'records'].map((variant) => ({ label: T.v[variant], config: { type, variant, ...all } })) : [];
+  if (k === 'temp') return [{ label: T.v.thermo, config: { type, variant: 'thermo', entity: id, ...(F ? { min: -5, max: 105 } : {}) } }, chart, ...review];
+  if (k === 'temp2') return [chart];
+  if (k === 'dir') return [{ label: T.v.compass, config: { type, variant: 'compass', entity: id } }, { label: T.v.rose, config: { type, variant: 'rose', entity: id, ...(S.wind ? { speed_entity: S.wind } : {}) } }];
+  if (k === 'uv') return [{ label: T.v.dial, config: { type, variant: 'dial', entity: id, max: 12, decimals: 0, unit: '', ticks: [0, 3, 6, 8, 11], colors: ['#7ac70c', '#a8d51a', '#f5e663', '#f5b942', '#f08a24', '#e0362c', '#b02a7c', '#7c3aed'], stats: ['max'] } }, chart];
+  if (k === 'daily' && S.total) return { config: { type, variant: 'rain', entity: id, stat_entity: S.total, ...(/^in/i.test(unitOf(h, id, '')) ? { max: 2 } : {}) } };
+  if (k === 'total' || k === 'rain') return [{ label: T.v.chart, config: { type, variant: 'chart', mode: 'bar', entity: id } }, ...(k === 'total' ? review : [])];
+  return { config: chart.config };
+};
 class WeatherStationCard extends HTMLElement {
-  static getStubConfig() { return { variant: 'dial', entity: '' }; }
+  static getStubConfig(h) { const t = Object.keys((h && h.states) || {}).filter((i) => wscKind(h, i) === 'temp'), e = t.find((i) => wscStation(h, i)) || t[0]; return e ? { variant: 'thermo', entity: e } : { variant: 'dial', entity: '' }; }
+  static getConfigForm() {
+    const T = WSC_UI(WSC_FORM), V = (...value) => ({ visible: { field: 'variant', operator: 'in', value } }), INS = ['dial', 'thermo', 'rain', 'compass', 'rose', 'chart'], opt = (o) => Object.keys(o).map((value) => ({ value, label: o[value] }));
+    const ent = (name, vis, required) => ({ name, ...(required ? { required } : {}), ...vis, selector: { entity: { filter: { domain: 'sensor' } } } }), text = (name, vis) => ({ name, ...vis, selector: { text: {} } }), num = (name, vis) => ({ name, ...vis, selector: { number: { mode: 'box', step: 'any' } } }), H = V('header'), W = V(...REVIEW);
+    return {
+      schema: [
+        { name: 'variant', required: true, selector: { select: { mode: 'dropdown', options: opt(T.v) } } },
+        ent('entity', V('header', ...INS), true), ent('stat_entity', V('rain'), true), ent('speed_entity', V('rose')),
+        ent('temp', W, true), ent('rain', W, true), ent('gust', W), ent('since_entity', V('range')),
+        { name: 'mode', ...V('chart', 'rose'), selector: { select: { mode: 'dropdown', options: opt(T.m) } } },
+        text('name', V(...INS)), text('unit', V(...INS)), num('decimals', V(...INS)),
+        num('min', V('dial', 'thermo', 'rain')), num('max', V('dial', 'thermo', 'rain')), num('ymin', V('chart')), num('ymax', V('chart')), num('calm', V('rose')),
+        { name: 'stats', ...V('dial', 'thermo'), selector: { select: { multiple: true, options: opt(T.stat) } } },
+        text('title', H), text('location', H), ...['feels', 'humidity', 'wind', 'wind_dir', 'rain_today', 'rain_rate', 'pressure'].map((n) => ent(n, H)), text('prefix', H),
+        { name: 'links', ...H, selector: { object: { multiple: true, label_field: 'label', description_field: 'path', fields: { label: { label: T.label, required: true, selector: { text: {} } }, path: { label: T.path, required: true, selector: { text: {} } } } } } },
+        { name: 'theme', ...V(...INS), selector: { select: { mode: 'dropdown', options: opt(T.t) } } },
+      ],
+      computeLabel: (x) => T[x.name], computeHelper: (x) => T[x.name + '_'],
+    };
+  }
   setConfig(c) {
     if (!c || !VARIANTS.includes(c.variant)) throw new Error('variant must be one of ' + VARIANTS.join(', '));
     if (!NOENTITY.includes(c.variant) && !c.entity) throw new Error('entity is required');
@@ -651,7 +718,21 @@ const ZF_I18N = {
   },
 };
 class ZambrettiForecastCard extends HTMLElement {
-  static getStubConfig() { return { pressure: '' }; }
+  static getStubConfig(h) { const p = Object.keys((h && h.states) || {}).filter((i) => wscKind(h, i) === 'press'); return { pressure: p.find((i) => wscStation(h, i)) || p[0] || '' }; }
+  static getConfigForm() {
+    const T = WSC_UI(WSC_FORM), ent = (name) => ({ name, selector: { entity: { filter: { domain: 'sensor' } } } });
+    return {
+      schema: [
+        { ...ent('pressure'), required: true }, ...['temp', 'dewpoint', 'wind', 'gust', 'rain_rate', 'rain_today'].map(ent),
+        { name: 'weather', selector: { entity: { filter: { domain: 'weather' } } } },
+        { name: 'title', selector: { text: {} } },
+        { name: 'compact', selector: { boolean: {} } },
+        { name: 'navigation_path', visible: { field: 'compact', operator: 'eq', value: true }, selector: { navigation: {} } },
+        { name: 'show_note', default: true, selector: { boolean: {} } },
+      ],
+      computeLabel: (x) => T[x.name],
+    };
+  }
   setConfig(c) {
     if (!c || !c.pressure) throw new Error('pressure is required');
     this._c = c; this._sig = null;
@@ -745,7 +826,8 @@ class ZambrettiForecastCard extends HTMLElement {
 if (!customElements.get('pws-station-card')) customElements.define('pws-station-card', WeatherStationCard);
 if (!customElements.get('zambretti-forecast-card')) customElements.define('zambretti-forecast-card', ZambrettiForecastCard);
 window.customCards = window.customCards || [];
-[['pws-station-card', 'PWS Station Card', 'Instruments and history charts for a personal weather station: dial, thermometer, rain gauge, compass, wind rose, chart and an animated header'],
-  ['zambretti-forecast-card', 'Zambretti Forecast Card', 'Short-term forecast from local air pressure and its 3-hour trend']]
-  .forEach(([type, name, description]) => { if (!window.customCards.some((c) => c.type === type)) window.customCards.push({ type, name, description}); });
+[['pws-station-card', 'PWS Station Card', 'Instruments and history charts for a personal weather station: dial, thermometer, rain gauge, compass, wind rose, chart and an animated header', wscSuggest],
+  ['zambretti-forecast-card', 'Zambretti Forecast Card', 'Short-term forecast from local air pressure and its 3-hour trend',
+    (h, id) => { const S = wscKind(h, id) === 'press' && wscStation(h, id); return S ? { config: { type: 'custom:zambretti-forecast-card', pressure: id, ...(S.temp ? { temp: S.temp } : {}), ...(S.wind ? { wind: S.wind } : {}), ...(S.gust ? { gust: S.gust } : {}) } } : null; }]]
+  .forEach(([type, name, description, getEntitySuggestion]) => { if (!window.customCards.some((c) => c.type === type)) window.customCards.push({ type, name, description, getEntitySuggestion }); });
 console.info(`%c PWS-STATION-CARD %c ${WSC_VERSION} `, 'color:#fff;background:#3d8bd0;font-weight:700', 'color:#3d8bd0;background:#fff');
