@@ -57,6 +57,8 @@ The sensors need a `state_class` (e.g. `measurement`) so that long-term statisti
 
 ## pws-station-card
 
+![Visual editor](images/editor.png)
+
 All common options can be set in the **visual editor** (English and German). Only `ticks`, `colors`, `series` and `pond` still need the code editor. From Home Assistant 2026.6 on, the card is also **suggested** when you add a card *by entity* and pick any sensor of a weather station (sensors on the same device as a wind sensor).
 
 | Option | Variants | Description |
