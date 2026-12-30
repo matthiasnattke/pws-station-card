@@ -2,7 +2,7 @@
    Variants: header, range, dial, thermo, rain, compass, rose, chart, heat, records, days, thisday
    Also defines zambretti-forecast-card: a short-term forecast from local pressure and its 3-hour trend.
    MIT License – see LICENSE */
-const WSC_VERSION = '1.4.0';
+const WSC_VERSION = '1.5.0';
 const pol = (cx, cy, r, deg) => { const a = deg * Math.PI / 180; return [cx + r * Math.cos(a), cy + r * Math.sin(a)]; };
 const f = (n) => Number(n).toFixed(2);
 const arc = (cx, cy, r, a0, a1) => { const [x0, y0] = pol(cx, cy, r, a0), [x1, y1] = pol(cx, cy, r, a1); return `M${f(x0)},${f(y0)}A${r},${r} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${f(x1)},${f(y1)}`; };
@@ -893,6 +893,6 @@ window.customCards = window.customCards || [];
 [['pws-station-card', 'PWS Station Card', 'Instruments and history charts for a personal weather station: dial, thermometer, rain gauge, compass, wind rose, chart and an animated header', wscSuggest],
   ['zambretti-forecast-card', 'Zambretti Forecast Card', 'Short-term forecast from local air pressure and its 3-hour trend',
     (h, id) => { const S = wscKind(h, id) === 'press' && wscStation(h, id); return S ? { config: { type: 'custom:zambretti-forecast-card', pressure: id, ...(S.temp ? { temp: S.temp } : {}), ...(S.wind ? { wind: S.wind } : {}), ...(S.gust ? { gust: S.gust } : {}) } } : null; }]]
-  .forEach(([type, name, description, getEntitySuggestion]) => { if (!window.customCards.some((c) => c.type === type)) window.customCards.push({ type, name, description, getEntitySuggestion }); });
+  .forEach(([type, name, description, getEntitySuggestion]) => { if (!window.customCards.some((c) => c.type === type)) window.customCards.push({ type, name, description, preview: true, documentationURL: 'https://github.com/matthiasnattke/pws-station-card', getEntitySuggestion }); });
 console.info(`%c PWS-STATION-CARD %c ${WSC_VERSION} `, 'color:#fff;background:#3d8bd0;font-weight:700', 'color:#3d8bd0;background:#fff');
 { const el = document.querySelector('home-assistant'); if (el && el.hass) WSC_LANG(el.hass); }
