@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/matthiasnattke/pws-station-card/main/images/icon.png" alt="" width="96" height="96">
+</p>
+
 # PWS Station Card
 
 <p align="center">
