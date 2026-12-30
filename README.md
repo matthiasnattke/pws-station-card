@@ -22,7 +22,6 @@ Two cards in one file:
 Dials and gauges show **daily, monthly and yearly** max / min / mean from Home Assistant's long-term statistics. The header follows the sun (day, dusk, night), rain, frost and the seasons. Texts are available in **all languages of Home Assistant** and follow the user's language.
 
 > [!NOTE]
-> Up to version 1.1.1 this card was called **Weather Station Card** (`custom:weather-station-card`). It was renamed so it can be used next to the card of the same name in the default catalog. If you used it before, change `type: custom:weather-station-card` to `type: custom:pws-station-card` in your dashboards.
 
 ### Browse the history
 
