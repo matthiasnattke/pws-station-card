@@ -21,8 +21,6 @@ Two cards in one file:
 
 Dials and gauges show **daily, monthly and yearly** max / min / mean from Home Assistant's long-term statistics. The header follows the sun (day, dusk, night), rain, frost and the seasons. Texts are available in **all languages of Home Assistant** and follow the user's language.
 
-> [!NOTE]
-
 ### Browse the history
 
 Go back day by day, week by week, month by month or year by year, show everything since the first measurement, and compare any period with the previous year. Gaps are drawn as gaps when the station did not send.
